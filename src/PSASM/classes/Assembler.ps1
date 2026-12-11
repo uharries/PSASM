@@ -14,6 +14,8 @@ class Assembler {
 	[InputFileStack]$FileStack
 	[HashTable]$SourceLines
 	[SegmentManager]$Segments
+	[System.Collections.Generic.List[Diagnostic]]$Warnings = [System.Collections.Generic.List[Diagnostic]]::new()
+	hidden [System.Collections.Generic.List[Diagnostic]]$passWarnings = [System.Collections.Generic.List[Diagnostic]]::new()
 
 
 	Assembler() {
@@ -132,10 +134,13 @@ class Assembler {
 			$this.Segments.Reset()
 			$error.Clear()
 			$psError=$null
+			$psWarnings=$null
+			$this.passWarnings.Clear()
 
 			try {
 				$sb = [ScriptBlock]::Create(($this.psSource | out-string))
 			} catch {
+				$_.Exception.Data['PSASM.Generated'] = $true
 				if(-not $this.NoHostOutput) {
 					Write-Host " FAILED!"
 					# Write-Host "Error in parsing generated PowerShell source code!"
@@ -144,8 +149,13 @@ class Assembler {
 			}
 
 			try {
-				Invoke-Command -ScriptBlock $sb -ErrorAction Stop -ErrorVariable psError #-NoNewScope
+				# Warnings are collected (and reported once, from the last pass) instead of written to the host.
+				# Write-Warning in the source goes to AddWarning; this catches warnings from anything else.
+				$WarningPreference = 'SilentlyContinue'
+				Invoke-Command -ScriptBlock $sb -ErrorAction Stop -ErrorVariable psError -WarningVariable psWarnings #-NoNewScope
 			} catch {
+				# Raised while running the generated code: its position there maps back to the source
+				$_.Exception.Data['PSASM.Generated'] = $true
 				if ($psError) {
 					if(-not $this.NoHostOutput) {
 						Write-Host " FAILED!"
@@ -181,6 +191,11 @@ class Assembler {
 				# }
 				$this.binary = $bin.ToArray()
 				$success = $true
+				$this.Warnings.Clear()
+				$this.Warnings.AddRange($this.passWarnings)
+				foreach ($w in $psWarnings) {
+					$this.Warnings.Add($this.ToDiagnostic($w.Message, $null, $w.InvocationInfo, $null, 'warning'))
+				}
 			}
 		}
 
@@ -207,6 +222,128 @@ class Assembler {
 		$info.Tokens	   = $this.parser?.inTokens
 		$info.DebugInfo    = $this.binary ? $this.ToDebugInfo() : $null
 		return $info
+	}
+
+
+	###
+	### Diagnostics: errors and warnings located in the source
+	###
+
+	# The error that stopped parsing or assembly, located in the source where possible
+	[Diagnostic] ToDiagnostic([System.Management.Automation.ErrorRecord]$err) {
+		$ex = $err.Exception
+		# "Exception calling 'X' with N argument(s)" wraps the real error
+		while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) {
+			$ex = $ex.InnerException
+		}
+		if (-not $err.Exception.Data['PSASM.Generated']) {
+			# Not from the generated code (e.g. segment layout): only a location in the message counts
+			return $this.ToDiagnostic($ex.Message, $null, $null, $null, 'error')
+		}
+		$inv = $err.InvocationInfo
+		if ($ex -is [System.Management.Automation.IContainsErrorRecord] -and $ex.ErrorRecord.InvocationInfo) {
+			$inv = $ex.ErrorRecord.InvocationInfo
+		}
+		return $this.ToDiagnostic($ex.Message, $ex, $inv, $err.ScriptStackTrace, 'error')
+	}
+
+	[Diagnostic] ToDiagnostic([string]$message, [Exception]$ex, [System.Management.Automation.InvocationInfo]$inv, [string]$stackTrace, [string]$severity) {
+		$d = [Diagnostic]::new($severity, $message.Trim())
+
+		# A syntax error in the generated PowerShell (e.g. bad macro arguments)
+		if ($ex -is [System.Management.Automation.ParseException] -and $ex.Errors) {
+			$parseError = $ex.Errors[0]
+			$d.Message = $parseError.Message
+			$this.LocateGenerated($d, $parseError.Extent.StartLineNumber, $parseError.Extent.StartScriptPosition.Line, $parseError.Extent.Text)
+			return $d
+		}
+
+		# Errors thrown by the assembler say where: "... at line 3, column 5 in 'file'" (the file is optional)
+		if ($d.Message -match "^(?<text>.*?)\s+at line (?<line>\d+), column (?<column>\d+)(?: in '(?<file>.*)')?\s*$") {
+			$d.Message = $Matches.text
+			$d.Line = [int]$Matches.line
+			$d.Column = [int]$Matches.column
+			$d.File = $Matches.file
+			$this.MeasureToken($d, $null)
+			return $d
+		}
+
+		# Errors raised while running the generated PowerShell: where it ran, mapped back to the source
+		$token = $null
+		if ($ex -is [System.Management.Automation.CommandNotFoundException] -and $ex.CommandName) {
+			$token = $ex.CommandName
+			$d.Message = $this.DescribeUnknownCommand($ex.CommandName, $inv)
+		}
+		if ($inv -and -not $inv.ScriptName -and $inv.ScriptLineNumber -gt 0) {
+			$this.LocateGenerated($d, $inv.ScriptLineNumber, $inv.Line, $token)
+		} elseif ($stackTrace -match '<No file>: line (\d+)') {
+			# Thrown inside a PSASM function called from the generated code: the generated line that called it
+			$this.LocateGenerated($d, [int]$Matches[1], $null, $token)
+		}
+		return $d
+	}
+
+	# A warning from the source's PowerShell (see Write-Warning), located where it was written
+	[void] AddWarning([string]$message, [System.Management.Automation.InvocationInfo]$inv) {
+		$this.passWarnings.Add($this.ToDiagnostic($message, $null, $inv, $null, 'warning'))
+	}
+
+	# A name PowerShell couldn't run: an unknown instruction or directive where a statement starts, otherwise an undefined symbol
+	hidden [string] DescribeUnknownCommand([string]$name, [System.Management.Automation.InvocationInfo]$inv) {
+		$statement = if ($inv -and $inv.Line) { $inv.Line.Substring(0, [Math]::Max(0, [Math]::Min($inv.Line.Length, $inv.OffsetInLine - 1))) } else { '' }
+		if ($statement.Trim() -eq '') {
+			return "Unknown instruction or directive '$name'"
+		}
+		return "Undefined symbol '$name'"
+	}
+
+	# Sets the source location of a diagnostic from a line of the generated PowerShell
+	hidden [void] LocateGenerated([Diagnostic]$d, [int]$generatedLine, [string]$generatedText, [string]$token) {
+		if (-not $generatedText -and $this.psSource) {
+			$generatedText = ($this.psSource -split "`n")[$generatedLine - 1]
+		}
+		# Statements carry their source position as parameters
+		if ($generatedText -match "-InvocationFile '(?<file>(?:[^']|'')*)' -InvocationLine (?<line>\d+) -InvocationColumn (?<column>\d+)") {
+			$d.File = $Matches.file -replace "''", "'"
+			$d.Line = [int]$Matches.line
+			$d.Column = [int]$Matches.column
+		} elseif ($this.parser -and $this.parser.LineMap.ContainsKey($generatedLine)) {
+			$map = $this.parser.LineMap[$generatedLine]
+			$d.File = $map.File
+			$d.Line = $map.Line
+			$d.Column = 1
+		} else {
+			return
+		}
+		$this.MeasureToken($d, $token)
+	}
+
+	# Narrows a diagnostic to the token it is about, or to the rest of the source line
+	hidden [void] MeasureToken([Diagnostic]$d, [string]$token) {
+		if ($d.File -and -not $this.SourceLines.ContainsKey($d.File)) {
+			# An error while parsing comes before the source lines are kept
+			$this.BuildSourceLines()
+		}
+		$source = if ($d.File -and $this.SourceLines.ContainsKey($d.File)) { $this.SourceLines[$d.File][$d.Line - 1] } else { $null }
+		if (-not $source) {
+			return
+		}
+		if ($token) {
+			$pattern = '(?<![\w.])' + [regex]::Escape($token) + '(?![\w])'
+			$m = [regex]::new($pattern, 'IgnoreCase').Match($source, [Math]::Min($source.Length, [Math]::Max(0, $d.Column - 1)))
+			if (-not $m.Success) {
+				$m = [regex]::new($pattern, 'IgnoreCase').Match($source)
+			}
+			if ($m.Success) {
+				$d.Column = $m.Index + 1
+				$d.Length = $m.Length
+				return
+			}
+		}
+		# The statement from its column to the end of the line, without a trailing comment
+		$rest = $source.Substring([Math]::Min($source.Length, [Math]::Max(0, $d.Column - 1)))
+		$rest = ($rest -replace '\s*(;|//).*$', '').TrimEnd()
+		$d.Length = [Math]::Max(1, $rest.Length)
 	}
 
 

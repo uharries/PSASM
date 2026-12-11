@@ -279,7 +279,7 @@ class SemanticParser {
 			([TokenType]::Label) {
 				$symbolName = $token.Value#.Trim(':')
 
-				$this.AddToken(".label -name $symbolName -scopeId $($this.scopeManager.GetCurrentScope()) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column);")
+				$this.AddToken(".label -name $symbolName -scopeId $($this.scopeManager.GetCurrentScope()) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column);")
 				# $this.symbolManager.AddUnresolvedSymbol($symbolName, $this.scopeManager.GetCurrentScope(), $token.Filename, $token.Line, $token.Column)
 
 				if ($this.IsNextToken($tokenIndex, [TokenType]::LCurly)) {
@@ -289,12 +289,12 @@ class SemanticParser {
 
 			([TokenType]::AnonymousLabel) {
 				$symbolName = $token.Value#"ANON_F$($token.FileId)_L$($token.Line)_C$($token.Column)"
-				$this.AddToken(".label -name $symbolName -type AnonymousLabel -scopeId $($this.scopeManager.GetCurrentScope()) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column);")
+				$this.AddToken(".label -name $symbolName -type AnonymousLabel -scopeId $($this.scopeManager.GetCurrentScope()) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column);")
 				# $this.symbolManager.AddUnresolvedSymbol($symbolName, $this.scopeManager.GetCurrentScope(), $token.Filename, $token.Line, $token.Column)
 			}
 
 			([TokenType]::AnonymousReference) {
-				$this.AddToken("(_getSymbol '$($token.Value)' $($this.scopeManager.GetCurrentScope()) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column))")
+				$this.AddToken("(_getSymbol '$($token.Value)' $($this.scopeManager.GetCurrentScope()) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column))")
 			}
 
 			([TokenType]::Directive) {
@@ -304,7 +304,7 @@ class SemanticParser {
 					$this.AddToken(" -ScopeID $($this.scopeManager.GetCurrentScope());")
 				}
 				if ($token.Value -in '.byte', '.word', '.text', '.txt', '.petscii', '.ascii', '.fill', '.align') {
-					$this.AddToken(" -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column)")
+					$this.AddToken(" -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column)")
 				}
 				if ($token.Value -match '\.namespace') {
 					$tokenIndex = $this.ParseUntilAfterNextToken($tokenIndex+1, [TokenType]::Identifier)
@@ -351,7 +351,7 @@ class SemanticParser {
 
 						$sym = $this.symbolManager.ResolveNameAndScope($tval, $this.scopeManager.GetCurrentScope())
 						if ($sym.Resolved) {
-							$this.AddToken(".label -name $($sym.Name) -Type $($sym.Type) -scopeId $($sym.ScopeId) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column) -addr (")
+							$this.AddToken(".label -name $($sym.Name) -Type $($sym.Type) -scopeId $($sym.ScopeId) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column) -addr (")
 						} else {
 							throw "Unresolved symbol '$tval' at line $($token.Extent.Line), column $($token.Extent.Column) in '$($token.Extent.Filename)'"
 						}
@@ -389,7 +389,7 @@ class SemanticParser {
 							# Maybe even do this in the Tokenizer, since there is a token type PSFunctionParameter, where i btw also make assumtions I should not.
 							# For now I guess if you need to subtract a label/identifier from something, you just need to put a space between the minus and the identifier.
 							if ($this.inTokens[$ti-1].Type -ne [TokenType]::Minus) {
-								$this.AddToken("(_getSymbol '$($tval)' $($this.scopeManager.GetCurrentScope()) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column))")
+								$this.AddToken("(_getSymbol '$($tval)' $($this.scopeManager.GetCurrentScope()) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column))")
 								$nextTokenIndex = $ti+1
 								break
 							}
@@ -542,7 +542,7 @@ class SemanticParser {
 							# Support label definitions at operand position, e.g. "lda myLabel:#0; inc myLabel;"
 							$symbolName = $tk.Value
 							$scopeId = $this.scopeManager.GetCurrentScope()
-							$this.AddToken(".label -name $($symbolName) -scopeId $($scopeId) -addr ((.pc) + 1) -InvocationFile '$($tk.Extent.Filename)' -InvocationLine $($tk.Extent.Line) -InvocationColumn $($tk.Extent.Column);")
+							$this.AddToken(".label -name $($symbolName) -scopeId $($scopeId) -addr ((.pc) + 1) -InvocationFile $(_quote $tk.Extent.Filename) -InvocationLine $($tk.Extent.Line) -InvocationColumn $($tk.Extent.Column);")
 							# $this.symbolManager.AddUnresolvedSymbol($symbolName, $scopeId, $tk.Filename, $tk.Line, $tk.Column)
 							break
 						}
@@ -550,7 +550,7 @@ class SemanticParser {
 							# Support anonymous label definitions at operand position, e.g. "lda :#0; inc :-;"
 							$symbolName = $tk.Value# "ANON_F$($tk.FileId)_L$($tk.Line)_C$($tk.Column)"
 							$scopeId = $this.scopeManager.GetCurrentScope()
-							$this.AddToken(".label -name $($symbolName) -type AnonymousLabel -scopeId $($scopeId) -addr ((.pc) + 1) -InvocationFile '$($tk.Extent.Filename)' -InvocationLine $($tk.Extent.Line) -InvocationColumn $($tk.Extent.Column);")
+							$this.AddToken(".label -name $($symbolName) -type AnonymousLabel -scopeId $($scopeId) -addr ((.pc) + 1) -InvocationFile $(_quote $tk.Extent.Filename) -InvocationLine $($tk.Extent.Line) -InvocationColumn $($tk.Extent.Column);")
 							# $this.symbolManager.AddUnresolvedSymbol($symbolName, $scopeId, $tk.Filename, $tk.Line, $tk.Column)
 							break
 						}
@@ -626,7 +626,7 @@ class SemanticParser {
 
 					$this.AddToken(")")
 				}
-				$this.AddToken(" -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column)")
+				$this.AddToken(" -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column)")
 				$nextTokenIndex = $instEndIndex
 			}
 

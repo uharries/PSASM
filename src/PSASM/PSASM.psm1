@@ -32,6 +32,7 @@ Get-ChildItem -Path "$PSScriptRoot\Enums\*.ps1" -ErrorAction Ignore | ForEach-Ob
 . "$PSScriptRoot\Classes\PSASMAttribute.ps1"
 . "$PSScriptRoot\Classes\AssemblyLine.ps1"
 . "$PSScriptRoot\Classes\MOS6502.ps1"
+. "$PSScriptRoot\Classes\Diagnostic.ps1"
 . "$PSScriptRoot\Classes\AssemblyResult.ps1"
 . "$PSScriptRoot\Classes\SegmentManager.ps1"
 . "$PSScriptRoot\Classes\Assembler.ps1"

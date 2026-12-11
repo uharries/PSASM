@@ -33,7 +33,9 @@
 	An array of strings to process as the assembler source code.
 
 	.OUTPUTS
-	An AssemblyResult object containing the properties: Success, ErrorMessage, LoadAddress, Scopes, Symbols, SymbolsFull, PSSource, Segments, SegmentInfo, Assembly, AssemblyList, Binary, BinaryList, BinaryHash, and Tokens.
+	An AssemblyResult object containing the properties: Success, ErrorMessage, Errors, Warnings, LoadAddress, Scopes, Symbols, SymbolsFull, PSSource, Segments, SegmentInfo, Assembly, AssemblyList, Binary, BinaryList, BinaryHash, Tokens, and DebugInfo.
+
+	Errors and Warnings are Diagnostic objects (Severity, Message, File, Line, Column, Length) that point at the source; Line 0 means no source location. Write-Warning in the source's PowerShell code produces a warning. With host output, they are printed as file:line:column: severity: message.
 
 	.EXAMPLE
 	PS> $rc = Invoke-Assembler -SourceFile demo.s -OutFile demo.prg
@@ -171,12 +173,23 @@ function Invoke-Assembler {
 			$asmInfo = $psasm.ToResult()
 			$asmInfo.Success = $false
 			$asmInfo.ErrorMessage = $_.Exception.Message
+			$asmInfo.Errors = @($psasm.ToDiagnostic($_))
 			$_.Exception.Data["AssemblyResult"] = $asmInfo
+		}
+		$asmInfo.Warnings = @($psasm.Warnings)
+
+		if (-not $NoHostOutput) {
+			foreach ($w in $asmInfo.Warnings) {
+				Write-Host $w.ToString() -ForegroundColor Yellow
+			}
 		}
 
 		if (-not $asmInfo.Success) {
 			if (-not $NoHostOutput) {
-				Write-Host "`n❌ Assembly failed: $($asmInfo.ErrorMessage)" -ForegroundColor Red
+				Write-Host "`n❌ Assembly failed:" -ForegroundColor Red
+				foreach ($e in $asmInfo.Errors) {
+					Write-Host $e.ToString() -ForegroundColor Red
+				}
 				Write-Host "`nℹ️  `e[3mYou can inspect `e[0m`e[33m`$Error[0].Exception.Data['AssemblyResult']`e[0m `e[3mfor the details, if you did not save the assembly result to a variable.`e[0m`n"
 			}
 			return $asmInfo

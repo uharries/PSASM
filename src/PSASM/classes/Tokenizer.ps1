@@ -150,6 +150,16 @@ class Tokenizer {
 		return $this.NewToken([TokenType]::Directive)
 	}
 
+	# Runs action; an error from it is rethrown with the position of token
+	hidden [void] AtToken([Token]$token, [scriptblock]$action) {
+		try {
+			& $action
+		} catch {
+			$e = $token.Extent
+			throw "$($_.Exception.Message) at line $($e.Line), column $($e.Column) in '$($e.Filename)'"
+		}
+	}
+
 	[void] HandlePendingDirective() {
 		if ($this.PendingDirective) {
 			switch ($this.PendingDirective.Directive) {
@@ -158,7 +168,7 @@ class Tokenizer {
 						if ($this.tokens[$i].Type -in [TokenType]::StringLiteral, [TokenType]::StringExpandable) {
 							$file = & { $ExecutionContext.InvokeCommand.ExpandString($this.tokens[$i].Value.Trim('"''')) }
 							if ($file -ne '') {
-								$this.FileStack.PushFile($file)
+								$this.AtToken($this.tokens[$i], { $this.FileStack.PushFile($file) })
 							}
 						}
 					}
@@ -170,7 +180,7 @@ class Tokenizer {
 						if ($this.tokens[$i].Type -in [TokenType]::StringLiteral, [TokenType]::StringExpandable) {
 							$file = & { $ExecutionContext.InvokeCommand.ExpandString($this.tokens[$i].Value.Trim('"''')) }
 							if ($file -ne '') {
-								$this.FileStack.AddIncludeDir($file)
+								$this.AtToken($this.tokens[$i], { $this.FileStack.AddIncludeDir($file) })
 							}
 						}
 					}
@@ -381,7 +391,7 @@ class Tokenizer {
 						if($cnt -gt 0 -and $this.PeekChar() -match '^\W') {
 							return $this.NewToken([TokenType]::NumericLiteral)
 						} else {
-							throw "Unexpected character '$($this.PeekChar())' after binary literal at line $($this.tline), column $($this.tcolumn)"
+							throw "Unexpected character '$($this.PeekChar())' after binary literal at line $($this.tline), column $($this.tcolumn) in '$($this.tfile)'"
 						}
 					} else {
 						# Else assume binary modulo operator or Foreach-Object alias, both represented by the same token type and disambiguated in the ps parser

@@ -1,6 +1,8 @@
 class AssemblyResult {
 	[bool]$Success
 	[string]$ErrorMessage
+	[Diagnostic[]]$Errors = @()
+	[Diagnostic[]]$Warnings = @()
 	[UInt16]$LoadAddress
 	[object[]]$Scopes
 	[object[]]$Symbols
