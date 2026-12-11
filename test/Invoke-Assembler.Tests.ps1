@@ -364,6 +364,81 @@ Describe 'Include File Handling' {
 		}
 	}
 
+	Context 'Path resolution' {
+		BeforeAll {
+			# proj/main.s, proj/src/*.s, proj/lib/*.s, proj/lib2/*.s; assembled from another directory to prove paths don't depend on it
+			$proj = Join-Path $TestDrive 'proj'
+			$elsewhere = Join-Path $TestDrive 'elsewhere'
+			$null = New-Item -ItemType Directory -Force -Path (Join-Path $proj 'src'), (Join-Path $proj 'lib'), (Join-Path $proj 'lib2'), $elsewhere
+
+			function Invoke-ProjectAssembly([string]$main) {
+				Set-Content -Path (Join-Path $proj 'main.s') -Value $main
+				Push-Location $elsewhere
+				try {
+					Invoke-Assembler -SourceFile (Join-Path $proj 'main.s') -NoHostOutput -LabelFile '' -ListFile ''
+				} finally {
+					Pop-Location
+				}
+			}
+		}
+
+		BeforeEach {
+			Get-ChildItem -Path $proj -Recurse -File | Remove-Item -Force
+		}
+
+		It '.include is relative to the including file, not the current directory' {
+			Set-Content -Path (Join-Path $proj 'src/a.s') -Value ".byte 1`n.include 'b.s'"
+			Set-Content -Path (Join-Path $proj 'src/b.s') -Value '.byte 2'
+			$result = Invoke-ProjectAssembly ".include 'src/a.s'"
+			$result.ErrorMessage | Should -BeNullOrEmpty
+			$result.Binary | Should -Be @(0,0,1,2)
+		}
+
+		It './ and ../ are relative to the including file' {
+			Set-Content -Path (Join-Path $proj 'src/a.s') -Value ".byte 1`n.include '../lib/b.s'`n.include './c.s'"
+			Set-Content -Path (Join-Path $proj 'lib/b.s') -Value '.byte 2'
+			Set-Content -Path (Join-Path $proj 'src/c.s') -Value '.byte 3'
+			$result = Invoke-ProjectAssembly ".include './src/a.s'"
+			$result.ErrorMessage | Should -BeNullOrEmpty
+			$result.Binary | Should -Be @(0,0,1,2,3)
+		}
+
+		It '.incdir is relative to the file that declares it' {
+			Set-Content -Path (Join-Path $proj 'lib/b.s') -Value '.byte 2'
+			$result = Invoke-ProjectAssembly ".incdir 'lib'`n.include 'b.s'"
+			$result.ErrorMessage | Should -BeNullOrEmpty
+			$result.Binary | Should -Be @(0,0,2)
+		}
+
+		It '.incdir directories are inherited by included files' {
+			Set-Content -Path (Join-Path $proj 'lib/a.s') -Value ".byte 1`n.include 'b.s'"
+			Set-Content -Path (Join-Path $proj 'lib2/b.s') -Value '.byte 2'
+			$result = Invoke-ProjectAssembly ".incdir 'lib'`n.incdir 'lib2'`n.include 'a.s'"
+			$result.ErrorMessage | Should -BeNullOrEmpty
+			$result.Binary | Should -Be @(0,0,1,2)
+		}
+
+		It 'The including file''s own directory is searched before include directories' {
+			Set-Content -Path (Join-Path $proj 'b.s') -Value '.byte 1'
+			Set-Content -Path (Join-Path $proj 'lib/b.s') -Value '.byte 2'
+			$result = Invoke-ProjectAssembly ".incdir 'lib'`n.include 'b.s'"
+			$result.Binary | Should -Be @(0,0,1)
+		}
+
+		It 'Reports a missing include with the directories searched' {
+			$result = Invoke-ProjectAssembly ".incdir 'lib'`n.include 'missing.s'"
+			$result.Success | Should -BeFalse
+			$result.ErrorMessage | Should -Match "Include file not found: 'missing.s'"
+			$result.ErrorMessage | Should -Match ([regex]::Escape((Join-Path $proj 'lib')))
+		}
+
+		It 'Reports a missing include directory' {
+			$result = Invoke-ProjectAssembly ".incdir 'nope'"
+			$result.Success | Should -BeFalse
+			$result.ErrorMessage | Should -Match "Include directory not found: 'nope'"
+		}
+	}
+
 	AfterEach {
 		# Cleanup - Pester TestDrive is a bitch, so have to do manual garbage collection...
 		[gc]::Collect()

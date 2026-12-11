@@ -55,6 +55,12 @@ class InputFileStack {
 		}
 
 		$ctx = [InputFileContext]::new($resolved)
+		# Include directories are inherited by included files
+		if ($this.Stack.Count -gt 0) {
+			foreach ($dir in $this.Stack.Peek().IncludeDirs) {
+				$ctx.AddIncludeDir($dir)
+			}
+		}
 		$this.AllContexts.Add($ctx)
 		$this.Stack.Push($ctx)
 	}
@@ -106,30 +112,40 @@ class InputFileStack {
 		return @{ File=$ctx.FilePath; Id=$ctx.Id; Line=$ctx.Line; Column=$ctx.Column }
 	}
 
+	# Adds an include directory to the current file. A relative path is relative to the current file's directory.
 	[void] AddIncludeDir([string]$path) {
 		if ($this.Stack.Count -eq 0) { throw "No active file context" }
-		$this.Stack.Peek().AddIncludeDir($path)
+		$ctx = $this.Stack.Peek()
+		$candidate = $this.IsRootedPath($path) ? $path : (Join-Path -Path $ctx.BaseDir -ChildPath $path)
+		if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
+			throw "Include directory not found: '$path' (in '$($ctx.FilePath)')"
+		}
+		$ctx.AddIncludeDir((Resolve-Path -LiteralPath $candidate).ProviderPath)
 	}
 
+	# Resolves an include path:
+	#  - rooted paths, and files given on the command line (no current file), as-is / against the current location
+	#  - './x' and '../x' against the including file's directory only
+	#  - 'x' against the including file's directory, then its include directories (.incdir, including inherited ones)
 	[string] ResolvePath([string]$path) {
 		if ($this.IsRootedPath($path) -or $this.Stack.Count -eq 0) {
 			# To support PSDrive and provider paths, we use ProviderPath here
 			return (Resolve-Path $path).ProviderPath
 		}
 
+		$ctx = $this.Stack.Peek()
+		$searchDirs = @($ctx.BaseDir)
 		if ($path -notmatch '^(?:\.\.[\\/]|\.?[\\/]).*') {
-			# We only search IncludeDirs for non-relative includes.
-			$ctx = $this.Stack.Peek()
-			foreach ($dir in $ctx.IncludeDirs) {
-				if ($resolved = Join-Path -Path $dir -ChildPath $path -Resolve -ErrorAction SilentlyContinue) {
-					return $resolved
-				}
+			$searchDirs += $ctx.IncludeDirs
+		}
+		foreach ($dir in $searchDirs) {
+			$candidate = Join-Path -Path $dir -ChildPath $path
+			if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+				return (Resolve-Path -LiteralPath $candidate).ProviderPath
 			}
 		}
 
-		return (Resolve-Path $path).Path
-
-		# throw "Include file not found: $path"
+		throw "Include file not found: '$path' (in '$($ctx.FilePath)'; searched: $(($searchDirs | ForEach-Object { "'$_'" }) -join ', '))"
 	}
 
 	[void] MarkCurrentFileIncludeOnce() {

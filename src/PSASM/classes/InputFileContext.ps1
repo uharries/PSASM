@@ -9,7 +9,8 @@ class InputFileContext {
     [int]   $Line     = 1
     [int]   $Column   = 1
 
-    [System.Collections.Generic.List[string]]$IncludeDirs = [System.Collections.Generic.List[string]]::new()
+    [string]$BaseDir    # Directory relative paths in this file resolve against: the file's own directory (cwd for virtual files)
+    [System.Collections.Generic.List[string]]$IncludeDirs = [System.Collections.Generic.List[string]]::new()  # From .incdir, inherited from the including file first
     [bool]$IncludeOnce = $false
 
     InputFileContext([string]$resolvedPath) {
@@ -22,7 +23,7 @@ class InputFileContext {
 		# 					-replace ([char]0x2029), "`n" `
 		# 					-split("`n")
         $this.Length   = $this.Content.Length
-        $this.IncludeDirs.Add((Split-Path $resolvedPath -Parent))
+        $this.BaseDir  = Split-Path $resolvedPath -Parent
     }
 
     InputFileContext([string]$filename, [string]$content) {
@@ -30,7 +31,7 @@ class InputFileContext {
         $this.FilePath = $filename
         $this.Content  = $content
         $this.Length   = $content.Length
-        $this.IncludeDirs.Add((Get-Location).Path)
+        $this.BaseDir  = (Get-Location).ProviderPath
     }
 
     hidden [bool] IsEOF() {
@@ -90,9 +91,10 @@ class InputFileContext {
 		$this.Column--
 	}
 
-    [void] AddIncludeDir([string]$path) {
-        $full = (Resolve-Path $path).Path
-        $this.IncludeDirs.Add($full)
+    [void] AddIncludeDir([string]$fullPath) {
+        if (-not $this.IncludeDirs.Contains($fullPath)) {
+            $this.IncludeDirs.Add($fullPath)
+        }
     }
 
     [void] Close() {
