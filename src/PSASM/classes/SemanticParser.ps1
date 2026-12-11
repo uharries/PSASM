@@ -9,7 +9,10 @@ class SemanticParser {
 	[hashtable]$LineMap
 	[MultiLevelCounter]$hashTableCounter
 	# Every use of a symbol or macro: Name (as written), ScopeId (where it is used), Filename, Line, Column, Length, Kind
+	# Includes names used as operands that aren't defined (see IsOperand)
 	[System.Collections.Generic.List[object]]$References
+	# PowerShell functions the source defines: a name used as an operand may be a call to one
+	[System.Collections.Generic.HashSet[string]]$FunctionNames
 
 	SemanticParser([InputFileStack]$FileStack) {
 		$this.Init()
@@ -29,6 +32,28 @@ class SemanticParser {
 		$this.Macros = [System.Collections.Generic.List[PSCustomObject]]::new()
 		$this.hashTableCounter = [MultiLevelCounter]::new(2)
 		$this.References = [System.Collections.Generic.List[object]]::new()
+		$this.FunctionNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	}
+
+	# Whether the identifier at tokenIndex is where a symbol goes: an instruction's operand (not an index
+	# register), a data directive's argument, or the value of an assignment
+	[bool] IsOperand([int]$tokenIndex) {
+		$token = $this.inTokens[$tokenIndex]
+		if ($this.IsPrevToken($tokenIndex, [TokenType]::Comma) -and $token.Value -in 'x', 'y') { return $false }
+		if ($this.IsPrevToken($tokenIndex, [TokenType]::Minus)) { return $false }	# A parameter, see ParseToken
+		# The first token of the statement, past labels
+		$head = $null
+		$afterEquals = $false
+		for ($i = $tokenIndex - 1; $i -ge 0; $i--) {
+			$t = $this.inTokens[$i]
+			if ($t.Type -in [TokenType]::Newline, [TokenType]::SemiColon, [TokenType]::LCurly, [TokenType]::RCurly) { break }
+			if ($t.Type -eq [TokenType]::Equals) { $afterEquals = $true }
+			if ($t.Type -notin [TokenType]::Whitespace, [TokenType]::Label, [TokenType]::AnonymousLabel, [TokenType]::CStyleBlockComment, [TokenType]::PSBlockComment) { $head = $t }
+		}
+		if ($null -eq $head) { return $false }
+		if ($head.Type -eq [TokenType]::Mnemonic) { return $token.Value -ne 'a' -or -not $this.IsPrevToken($tokenIndex, [TokenType]::Mnemonic) }
+		if ($head.Type -eq [TokenType]::Directive) { return $head.Value -in '.org', '.byte', '.word', '.fill', '.align', '.text', '.txt', '.petscii', '.ascii' }
+		return $head.Type -eq [TokenType]::Identifier -and $afterEquals
 	}
 
 	[void] Run([InputFileStack]$FileStack) {
@@ -362,6 +387,7 @@ class SemanticParser {
 
 				if ($this.IsPrevToken($tokenIndex, [TokenType]::PSKeyword)) {
 					# We're in a PowerShell keyword context, so identifier is a variable, type name or function name, return as is and let PowerShell handle it
+					if ($this.IsPrevTokenValue($tokenIndex, '^function$')) { [void]$this.FunctionNames.Add($token.Value) }
 					$this.AddToken($token.Value)
 					break
 				}
@@ -427,6 +453,11 @@ class SemanticParser {
 					}
 				}
 
+				# Not a symbol PSASM knows; where one goes, record it as a use of an undefined name
+				if (-not $this.IsPrevToken($tokenIndex, [TokenType]::ColonColon) -and $this.IsOperand($tokenIndex) -and
+					-not $this.symbolManager.TestSymbol($tval, $this.scopeManager.GetCurrentScope())) {
+					$this.AddReference($tval, $token, $this.inTokens[$ti], 'symbol')
+				}
 				$this.AddToken($token.Value)
 			}
 

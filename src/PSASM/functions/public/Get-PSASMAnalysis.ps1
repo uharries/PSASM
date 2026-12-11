@@ -28,7 +28,8 @@
 		  assembled         Whether assembling succeeded (if not, values may be missing)
 		  files             Every file read
 		  symbols           name, fqName, type, scope, instance, file, line, column, length, value, detail (the defining line); key is "scope:name"
-		  references        Uses of symbols and macros: name, kind, file, line, column, length, scope, target (a symbol's key, or null if unresolved)
+		  references        Uses of symbols and macros: name, kind, file, line, column, length, scope, target (a symbol's key);
+		                    target is null for an undefined name used as an operand (every one, not only the first error's)
 		  scopes            id, name, fqName, parentId, file, startLine, startColumn, endLine, endColumn
 		  errors, warnings  Diagnostic objects
 #>

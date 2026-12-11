@@ -299,6 +299,8 @@ class Assembler {
 
 		$references = foreach ($ref in $this.parser.References) {
 			$target = $sm.ResolveNameAndScope($ref.Name, $ref.ScopeId)
+			# A call to a PowerShell function the source defines, not an undefined symbol
+			if (-not $target.Resolved -and $this.parser.FunctionNames.Contains($ref.Name)) { continue }
 			[ordered]@{
 				name   = $ref.Name
 				kind   = $ref.Kind

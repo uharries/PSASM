@@ -119,6 +119,23 @@ start:
 			$targets | Should -Contain (Get-Symbol $a 'na.loop').key
 		}
 
+		It 'of undefined names have no target, and there is one for each' {
+			$a = Get-FileAnalysis ".org `$1000`nstart: lda nope,x`n sta (zp),y`n .byte foo, 1`nk = bar + 1`n inc blk.inner`n"
+			$unresolved = @($a.references | Where-Object { -not $_.target })
+			@($unresolved.name) | Should -Be @('nope', 'zp', 'foo', 'bar', 'blk.inner')
+			$unresolved[0].line | Should -Be 2
+			$unresolved[0].column | Should -Be 12
+			$unresolved[0].length | Should -Be 4
+			$unresolved[4].length | Should -Be 9
+			$a.errors | Should -HaveCount 1 -Because 'PSASM still stops at the first'
+		}
+
+		It 'are not index registers, the accumulator, commands, parameters or PowerShell functions' {
+			$code = ".org `$1000`n lda `$10,x`n sta (`$fb),y`n asl a`n write-host -NoNewLine hi`n lda (double 2)`nfunction double(`$v) { `$v * 2 }`n"
+			$a = Get-FileAnalysis $code
+			$a.references | Should -BeNullOrEmpty
+		}
+
 		It 'include macro calls' {
 			$a = Get-FileAnalysis ".org `$1000`n.macro wait {`n nop`n}`n wait`n"
 			$ref = @($a.references | Where-Object kind -eq 'macro')[0]
