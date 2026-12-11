@@ -1,4 +1,4 @@
-function .include {
+function .incdir {
 	[PSASM()] param (
 		[string]$path
 	)
