@@ -58,6 +58,19 @@ Describe 'Invoke-Assembler Function' {
 			$result.LoadAddress | Should -Be 0x1234
 			$result.Binary | Should -Be @(0x34,0x12,0xea,0x60)
 		}
+
+		It 'Assembles a file whose last line is an implied instruction ending in <name>' -TestCases @(
+			@{ name = 'LF';      content = "`tnop`n";   binary = @(0,0,0xea) }
+			@{ name = 'CRLF';    content = "`tnop`r`n"; binary = @(0,0,0xea) }
+			@{ name = 'nothing'; content = "`tnop";     binary = @(0,0,0xea) }
+			@{ name = 'LF (two lines)'; content = "`tlda #1`n`trts`n"; binary = @(0,0,0xa9,1,0x60) }
+		) {
+			$file = "TestDrive:\lastline.s"
+			Set-Content -Path $file -Value $content -NoNewline
+			$result = Invoke-Assembler -SourceFile $file -NoHostOutput
+			$result.ErrorMessage | Should -BeNullOrEmpty
+			$result.Binary | Should -Be $binary
+		}
 	}
 
 	Context 'Output to DumpPSfile' {

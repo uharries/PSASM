@@ -2,6 +2,7 @@ class Tokenizer {
 	[InputFileStack]$fileStack
     [System.Collections.Generic.List[char]]$InputData
 	[int]$cpos
+	[bool]$lastReadWasEOF	# The last GetChar() hit EOF and consumed nothing
 	[int]$tokenStart
 	[int]$tline
 	[int]$tcolumn
@@ -72,7 +73,8 @@ class Tokenizer {
 	[char] GetChar() {
 		# Always run ReadChar() to update counters in file context class
 		$ch = $this.FileStack.ReadChar()
-		if ($ch -eq 0) { return 0 }
+		$this.lastReadWasEOF = $ch -eq 0
+		if ($this.lastReadWasEOF) { return 0 }
 		if ($this.cpos -ge $this.InputData.Count) {
 			$this.InputData.Add($ch)
 		}
@@ -80,7 +82,12 @@ class Tokenizer {
 	}
 
 	[void] UnGetChar() {
-		if ($this.PeekChar() -eq 0) { return }	# Don't UnGet if EOF
+		# Nothing was consumed by a read that hit EOF, so there is nothing to unget.
+		# (Checking PeekChar() here instead would also refuse to unget the last char in the input.)
+		if ($this.lastReadWasEOF) {
+			$this.lastReadWasEOF = $false
+			return
+		}
 		if ($this.cpos -gt 0) {
 			$this.FileStack.UnReadChar()
 			$this.cpos--
