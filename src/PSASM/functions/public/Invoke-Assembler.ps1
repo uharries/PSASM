@@ -190,7 +190,10 @@ function Invoke-Assembler {
 				foreach ($e in $asmInfo.Errors) {
 					Write-Host $e.ToString() -ForegroundColor Red
 				}
-				Write-Host "`nℹ️  `e[3mYou can inspect `e[0m`e[33m`$Error[0].Exception.Data['AssemblyResult']`e[0m `e[3mfor the details, if you did not save the assembly result to a variable.`e[0m`n"
+				# Advice for an interactive session; meaningless when the output goes to a program (an editor, a log)
+				if (-not [Console]::IsOutputRedirected) {
+					Write-Host "`nℹ️  `e[3mYou can inspect `e[0m`e[33m`$Error[0].Exception.Data['AssemblyResult']`e[0m `e[3mfor the details, if you did not save the assembly result to a variable.`e[0m`n"
+				}
 			}
 			return $asmInfo
 		} else {
