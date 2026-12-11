@@ -1,3 +1,14 @@
+.namespace na {
+    value = 123
+}
+
+.macro Hest() {
+:
+	nop
+}
+
+$obj = [pscustomobject]@{ SpriteData = 1243 }
+
 MySpace = &{
 
 	ConstValue = 10

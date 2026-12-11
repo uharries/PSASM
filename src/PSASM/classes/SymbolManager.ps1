@@ -166,18 +166,18 @@ class SymbolManager {
 			}
 			$finalName = $names[-1]
 			if ($this.Symbols[0]?[[string]$scopeId]?[$finalName]) {
-				return [PSCustomObject]@{Resolved = $true;ScopeId = $scopeId; ScopeName = $this.scopes[$ScopeId].Name;Name = $finalName}
+				return [PSCustomObject]@{Resolved = $true;ScopeId = $scopeId; ScopeName = $this.scopes[$ScopeId].Name;Name = $finalName; Type = $this.Symbols[0]?[[string]$scopeId]?[$finalName][0].Type}
 			} else {
-				return [PSCustomObject]@{Resolved = $false;ScopeId = $null;ScopeName = $null;Name = $null}
+				return [PSCustomObject]@{Resolved = $false;ScopeId = $null;ScopeName = $null;Name = $null; Type = $null}
 			}
 		} else {
 			# --- Unqualified lookup ---
 			while ($true) {
-				if ($this.Symbols[0]?[[string]$scopeId]?[$name]) { return [PSCustomObject]@{Resolved = $true;ScopeId = $scopeId;ScopeName = $this.scopes[$ScopeId].Name;Name = $name} }
+				if ($this.Symbols[0]?[[string]$scopeId]?[$name]) { return [PSCustomObject]@{Resolved = $true;ScopeId = $scopeId;ScopeName = $this.scopes[$ScopeId].Name;Name = $name; Type = $this.Symbols[0]?[[string]$scopeId]?[$name][0].Type} }
 				if ($scopeId -eq 0) { break }      # stop after checking global scope
 				$scopeId = $this.scopes[$scopeId].ParentId
 			}
-			return [PSCustomObject]@{Resolved = $false;ScopeId = $null;ScopeName = $null;Name = $null}
+			return [PSCustomObject]@{Resolved = $false;ScopeId = $null;ScopeName = $null;Name = $null; Type = $null}
 		}
 	}
 
@@ -203,10 +203,15 @@ class SymbolManager {
 
 
 	[object[]] GetSymbolTable() {
-		$table = foreach ($scopeId in $this.Symbols[$this.CurrentPass].Keys) {
-			foreach ($name in $this.Symbols[$this.CurrentPass][$scopeId].Keys) {
-				for ($instance=0; $instance -lt $this.Symbols[$this.CurrentPass][$scopeId][$name].Count; $instance++) {
-					$sym = $this.Symbols[$this.CurrentPass][$scopeId][$name][$instance]
+		$table = foreach ($scopeId in $this.Symbols[0].Keys) {
+			foreach ($name in $this.Symbols[0][$scopeId].Keys) {
+				for ($instance=0; $instance -lt $this.Symbols[0][$scopeId][$name].Count; $instance++) {
+					$sym = $this.Symbols[0][$scopeId][$name][$instance]
+
+					if ($sym.Type -in [SymbolType]::Label, [SymbolType]::AnonymousLabel, [SymbolType]::Constant) {
+						$sym = $this.Symbols[$this.CurrentPass]?[$scopeId]?[$name]?[$instance]
+					}
+
 					$obj = [pscustomobject]@{
 						FQName   = $this.GetFullyQualifiedName($name, [int]$scopeId)
 						Name     = $name
@@ -224,6 +229,7 @@ class SymbolManager {
 				}
 			}
 		}
+
 		return $table
 	}
 

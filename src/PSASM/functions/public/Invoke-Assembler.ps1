@@ -203,7 +203,9 @@ function Invoke-Assembler {
 			if (-not(Test-Path -Path $LabelFile)) {
 				$null = New-Item -Path $LabelFile -Force
 			}
-			$asmInfo.symbols.ForEach({"al {0:x6} .{1}" -f $_.Value, $_.FQName}) | set-content -path $LabelFile -Force
+			$asmInfo.Symbols.Where({$_.Type -in @("Label","AnonymousLabel")}).ForEach({
+				"al {0:x6} .{1}" -f $_.Value, ($_.Instance -gt 0 ? $_.FQName + "__$($_.Instance)" : $_.FQName)
+			}) | set-content -path $LabelFile -Force
 		}
 
 		if ($OutFile) {

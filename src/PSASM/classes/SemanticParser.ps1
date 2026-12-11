@@ -351,7 +351,7 @@ class SemanticParser {
 
 						$sym = $this.symbolManager.ResolveNameAndScope($tval, $this.scopeManager.GetCurrentScope())
 						if ($sym.Resolved) {
-							$this.AddToken(".label -name $($sym.Name) -scopeId $($sym.ScopeId) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column) -addr (")
+							$this.AddToken(".label -name $($sym.Name) -Type $($sym.Type) -scopeId $($sym.ScopeId) -InvocationFile '$($token.Extent.Filename)' -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column) -addr (")
 						} else {
 							throw "Unresolved symbol '$tval' at line $($token.Extent.Line), column $($token.Extent.Column) in '$($token.Extent.Filename)'"
 						}
