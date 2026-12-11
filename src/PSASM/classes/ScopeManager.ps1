@@ -19,6 +19,7 @@ class ScopeManager {
 		$scope.startIndex = $extent.Index
 		$scope.StartLine = $extent.Line
 		$scope.StartColumn = $extent.Column
+		$scope.Filename = $extent.Filename
 		if ($name -ne '' -and $this.scopes.Where({$_.Name -eq $scope.name -and $_.ParentId -eq $scope.ParentId})) {
 			throw "Duplicate scope name '$($name)' defined at line $($extent.line), column $($extent.column) in '$($extent.Filename)'"
 		}
@@ -37,7 +38,7 @@ class ScopeManager {
 		$scope = $this.scopes | Where-Object { $_.id -eq $id }
 		$scope.endIndex = $extent.Index
 		$scope.EndLine = $extent.Line
-		$scope.EndColumn = $extent.Colum
+		$scope.EndColumn = $extent.Column
 		if ($this.scopeStack.Count -eq 0) {
 			$this.EnterScope(0)
 		}
@@ -116,6 +117,7 @@ class ScopeManager {
 				StartColumn = $scope.StartColumn
 				EndLine     = $scope.EndLine
 				EndColumn   = $scope.EndColumn
+				Filename    = $scope.Filename
 			}
 			$obj.PSObject.TypeNames.Insert(0, 'PSASM.Scope')
 			$obj

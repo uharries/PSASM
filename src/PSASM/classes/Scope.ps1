@@ -8,6 +8,7 @@ class Scope {
 	[int] $StartColumn
 	[int] $EndLine
 	[int] $EndColumn
+	[string] $Filename	# The file the scope starts in
 
 	Scope([int] $id, [string] $name, [int] $parentId, [int] $startIndex, [int] $endIndex, [int] $startLine, [int] $startColumn, [int] $endLine, [int] $endColumn) {
 		$this.Id = $id

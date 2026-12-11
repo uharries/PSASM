@@ -1,5 +1,7 @@
 class InputFileContext {
     static [int]$NextId = 0
+    # Text to use instead of a file's content on disk, by full path (e.g. an editor's unsaved changes); see Get-PSASMAnalysis
+    static [hashtable]$ContentOverrides = @{}
     [int]   $Id
     [string]$FilePath
     [string]$Content
@@ -16,7 +18,11 @@ class InputFileContext {
     InputFileContext([string]$resolvedPath) {
         $this.Id = [InputFileContext]::NextId++
         $this.FilePath = $resolvedPath
-        $this.Content  = (Get-Content -Path $resolvedPath -Raw)
+        $this.Content  = if ([InputFileContext]::ContentOverrides.ContainsKey($resolvedPath)) {
+            [InputFileContext]::ContentOverrides[$resolvedPath]
+        } else {
+            Get-Content -LiteralPath $resolvedPath -Raw
+        }
 		# 					-replace "`r`n", "`n" `
 		# 					-replace "`r", "`n" `
 		# 					-replace ([char]0x2028), "`n" `

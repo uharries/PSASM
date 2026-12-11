@@ -109,7 +109,15 @@ class Assembler {
 
 
 	[void]Parse() {
-		$this.parser = [SemanticParser]::new($this.FileStack)
+		$this.parser = [SemanticParser]::new()
+		$this.parser.Init()
+		$this.parser.Run($this.FileStack)
+		$this.FinishParse()
+	}
+
+
+	# Keeps what the parser produced; after a parse error too, for analysis
+	hidden [void] FinishParse() {
 		$this.BuildSourceLines()
 		$this.FileStack.Dispose()
 		$this.psSource = $this.parser.outTokens.value -join ''
@@ -222,6 +230,113 @@ class Assembler {
 		$info.Tokens	   = $this.parser?.inTokens
 		$info.DebugInfo    = $this.binary ? $this.ToDebugInfo() : $null
 		return $info
+	}
+
+
+	###
+	### Analysis: what the source defines and uses, for editors. Writes no files and tolerates errors.
+	###
+	[System.Collections.Specialized.OrderedDictionary] Analyze() {
+		$this.NoHostOutput = $true
+		$errors = [System.Collections.Generic.List[Diagnostic]]::new()
+		$this.parser = [SemanticParser]::new()
+		$this.parser.Init()
+		$parsed = $false
+		try {
+			$this.parser.Run($this.FileStack)
+			$parsed = $true
+		} catch {
+			$errors.Add($this.ToDiagnostic($_))
+		}
+		$this.FinishParse()
+
+		# Assembling gives the symbols their values
+		$assembled = $false
+		if ($parsed) {
+			try {
+				$this.Assemble()
+				$assembled = $true
+			} catch {
+				$errors.Add($this.ToDiagnostic($_))
+			}
+		}
+
+		$sm = $this.symbolManager
+		# Pass 0 holds the declarations; it is missing if parsing stopped before them
+		$declared = if ($sm.Symbols.Count -gt 0 -and $sm.Symbols[0]) { $sm.Symbols[0] } else { @{} }
+		$symbols = foreach ($scopeId in @($declared.Keys)) {
+			foreach ($name in @($declared[$scopeId].Keys)) {
+				$entries = $declared[$scopeId][$name]
+				for ($instance = 0; $instance -lt $entries.Count; $instance++) {
+					$sym = $entries[$instance]
+					$value = $null
+					if ($sym.Type -in [SymbolType]::Label, [SymbolType]::AnonymousLabel, [SymbolType]::Constant, [SymbolType]::Variable) {
+						# The last pass, or the one before it if assembling stopped partway
+						foreach ($pass in $this.CurrentPass, ($this.CurrentPass - 1)) {
+							$entry = if ($pass -gt 0) { $sm.Symbols[$pass]?[$scopeId]?[$name]?[$instance] }
+							if ($null -ne $entry.Value) { $value = $entry.Value; break }
+						}
+						# Only plain numbers and text make sense to an editor
+						if (-not ($value -is [string] -or ($value -is [ValueType] -and $value -isnot [enum] -and $value -isnot [bool]))) { $value = $null }
+					}
+					[ordered]@{
+						key      = "${scopeId}:$name"
+						name     = $name
+						fqName   = $sm.GetFullyQualifiedName($name, [int]$scopeId)
+						type     = "$($sym.Type)"
+						scope    = [int]$scopeId
+						instance = $instance
+						file     = $sym.Filename
+						line     = $sym.Line
+						column   = $sym.Column
+						length   = $name.Length
+						value    = $value
+						detail   = "$($this.SourceLines[$sym.Filename]?[$sym.Line - 1])".Trim()
+					}
+				}
+			}
+		}
+
+		$references = foreach ($ref in $this.parser.References) {
+			$target = $sm.ResolveNameAndScope($ref.Name, $ref.ScopeId)
+			[ordered]@{
+				name   = $ref.Name
+				kind   = $ref.Kind
+				file   = $ref.Filename
+				line   = $ref.Line
+				column = $ref.Column
+				length = $ref.Length
+				scope  = $ref.ScopeId
+				target = $target.Resolved ? "$($target.ScopeId):$($target.Name)" : $null
+			}
+		}
+
+		$scopeManager = $this.parser.scopeManager
+		$scopeList = foreach ($scope in $scopeManager.scopes) {
+			[ordered]@{
+				id          = $scope.Id
+				name        = $scope.Name
+				fqName      = $scopeManager.GetFullyQualifiedName($scope)
+				parentId    = $scope.ParentId
+				file        = $scope.Filename
+				startLine   = $scope.StartLine
+				startColumn = $scope.StartColumn
+				endLine     = $scope.EndLine
+				endColumn   = $scope.EndColumn
+			}
+		}
+
+		return [ordered]@{
+			format     = 'psasm-analysis'
+			version    = 1
+			assembled  = $assembled
+			files      = @($this.FileStack.AllContexts.FilePath | Select-Object -Unique)
+			symbols    = @($symbols)
+			references = @($references)
+			scopes     = @($scopeList)
+			errors     = @($errors)
+			warnings   = @($this.Warnings)
+		}
 	}
 
 

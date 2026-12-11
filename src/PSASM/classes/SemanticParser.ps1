@@ -8,24 +8,52 @@ class SemanticParser {
 	[int]$LineCounter
 	[hashtable]$LineMap
 	[MultiLevelCounter]$hashTableCounter
+	# Every use of a symbol or macro: Name (as written), ScopeId (where it is used), Filename, Line, Column, Length, Kind
+	[System.Collections.Generic.List[object]]$References
 
 	SemanticParser([InputFileStack]$FileStack) {
+		$this.Init()
+		$this.Run($FileStack)
+	}
+
+	SemanticParser() {}
+
+	# Separate from Run, so what was found before an error is still there (see Assembler.Analyze)
+	[void] Init() {
 		$this.LineCounter = 0	### Line Number in outTokens, see ParseToken() for handling
 		$this.LineMap = @{}
-		$this.tokenizer = [Tokenizer]::new($FileStack)
-		$this.inTokens = $this.tokenizer.tokens
+		$this.inTokens = [System.Collections.Generic.List[object]]::new()
 		$this.outTokens = [System.Collections.Generic.List[Token]]::new()
 		$this.symbolManager = [SymbolManager]::new()
 		$this.scopeManager = [ScopeManager]::new()
 		$this.Macros = [System.Collections.Generic.List[PSCustomObject]]::new()
 		$this.hashTableCounter = [MultiLevelCounter]::new(2)
+		$this.References = [System.Collections.Generic.List[object]]::new()
+	}
+
+	[void] Run([InputFileStack]$FileStack) {
+		$this.tokenizer = [Tokenizer]::new($FileStack)
+		$this.inTokens = $this.tokenizer.tokens
 		$this.MapLabels()	### This must be done before mapping scopes and symbols!
 		$this.MapScopes()	### This must be done before mapping symbols!
 		$this.MapSymbols()  ### This must be done before parsing tokens!
 		$this.ParseAllTokens()
 	}
 
-	SemanticParser() {}
+	# Records a use of a symbol: from token to the last token of its qualified name (e.g. scope.label)
+	[void] AddReference([string]$name, [Token]$token, [Token]$lastToken, [string]$kind) {
+		$e = $token.Extent
+		$length = if ($lastToken.Extent.Line -eq $e.Line) { $lastToken.Extent.Column + $lastToken.Extent.Length - $e.Column } else { $e.Length }
+		$this.References.Add([pscustomobject]@{
+			Name     = $name
+			ScopeId  = $this.scopeManager.GetCurrentScope()
+			Filename = $e.Filename
+			Line     = $e.Line
+			Column   = $e.Column
+			Length   = $length
+			Kind     = $kind
+		})
+	}
 
 	[void] AddToken([string]$value) {
 		$this.outTokens.Add([Token]::new([TokenType]::Unknown, $value))
@@ -377,6 +405,7 @@ class SemanticParser {
 						# Get the macro name without any scope qualification, but keep the leading . if $tval is not qualified.
 						$mname = $tval -replace '^(?!\.[^.]+$).*\.', ''
 						if ($mname -in $this.Macros.Name -and -not ($this.IsPrevTokenValue($ti, '\.mac(ro)?'))) {
+							$this.AddReference($tval, $token, $this.inTokens[$ti], 'macro')
 							$this.AddToken("_invokeMacro -name '$tval' -ScopeID $($this.scopeManager.GetCurrentScope()) -MacroArgs @(")
 							# Parse nested expression until semicolon or newline
 							$nextTokenIndex = $this.ParseUntilNextToken($ti, [TokenType[]]@([TokenType]::SemiColon, [TokenType]::NewLine, [TokenType]::RCurly))
@@ -389,6 +418,7 @@ class SemanticParser {
 							# Maybe even do this in the Tokenizer, since there is a token type PSFunctionParameter, where i btw also make assumtions I should not.
 							# For now I guess if you need to subtract a label/identifier from something, you just need to put a space between the minus and the identifier.
 							if ($this.inTokens[$ti-1].Type -ne [TokenType]::Minus) {
+								$this.AddReference($tval, $token, $this.inTokens[$ti], 'symbol')
 								$this.AddToken("(_getSymbol '$($tval)' $($this.scopeManager.GetCurrentScope()) -InvocationFile $(_quote $token.Extent.Filename) -InvocationLine $($token.Extent.Line) -InvocationColumn $($token.Extent.Column))")
 								$nextTokenIndex = $ti+1
 								break
