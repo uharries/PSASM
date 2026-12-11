@@ -57,7 +57,7 @@ class Assembler {
 	}
 
 
-	[void]AddLine([byte[]]$bytes, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
+	[void]AddLine([byte[]]$bytes, [string]$kind, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
 
 		# Write-Host "`$invocation.Line: $($invocationLine)"
 		# Write-Host "File: $($invocationFile)"
@@ -68,6 +68,8 @@ class Assembler {
 		$this.assembly.Add([AssemblyLine]::new(
 			$this.Segments.Current.Name,
 			$this.Segments.Current.PC,
+			$this.Segments.Current.relativePC,
+			$kind,
 			$bytes,
 			$invocationLine,
 			$invocationColumn,
@@ -80,27 +82,27 @@ class Assembler {
 
 
 	[void]OpAdd([byte]$OpCode, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine(@($OpCode), $invocationFile, $invocationLine, $invocationColumn)
+		$this.AddLine(@($OpCode), 'code', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
 	[void]OpAdd([byte]$OpCode, [byte]$Operand, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine(@($OpCode,$Operand), $invocationFile, $invocationLine, $invocationColumn)
+		$this.AddLine(@($OpCode,$Operand), 'code', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
 	[void]OpAdd([byte]$OpCode, [UInt16]$Operand, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine(@($OpCode,(_loByte $Operand),(_hiByte $Operand)), $invocationFile, $invocationLine, $invocationColumn)
+		$this.AddLine(@($OpCode,(_loByte $Operand),(_hiByte $Operand)), 'code', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
 	[void]DataAdd([byte[]]$data, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine($data, $invocationFile, $invocationLine, $invocationColumn)
+		$this.AddLine($data, 'data', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
 	[void]DataAdd([UInt16[]]$data, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine([byte[]]($data | ForEach-Object{_loByte $_;_hiByte $_}), $invocationFile, $invocationLine, $invocationColumn)
+		$this.AddLine([byte[]]($data | ForEach-Object{_loByte $_;_hiByte $_}), 'data', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
@@ -203,7 +205,101 @@ class Assembler {
 		$info.BinaryList   = $this.HexDump()
 		$info.BinaryHash   = $this.BinaryHash
 		$info.Tokens	   = $this.parser?.inTokens
+		$info.DebugInfo    = $this.binary ? $this.ToDebugInfo() : $null
 		return $info
+	}
+
+
+	###
+	### Debug info (format 'psasm-debuginfo', see docs/debuginfo.schema.json)
+	###
+	[System.Collections.Specialized.OrderedDictionary]ToDebugInfo() {
+
+		# files: de-duplicated by path, every other section refers to these ids
+		$files   = [System.Collections.Generic.List[object]]::new()
+		$fileIds = @{}
+		$getFileId = {
+			param([string]$path)
+			if (-not $path) { return $null }
+			if (-not $fileIds.ContainsKey($path)) {
+				$fileIds[$path] = $files.Count
+				$files.Add([ordered]@{
+					id      = $files.Count
+					path    = $path
+					virtual = -not (Test-Path -LiteralPath $path -PathType Leaf)
+				})
+			}
+			return $fileIds[$path]
+		}
+		foreach ($ctx in $this.FileStack.AllContexts) {
+			$null = & $getFileId $ctx.FilePath
+		}
+
+		$orderedSegments = @($this.Segments.Segments.Values | Sort-Object -Property realStart, Order)
+		$segmentList = foreach ($seg in $orderedSegments) {
+			[ordered]@{
+				name     = $seg.Name
+				start    = $seg.realStart
+				end      = $seg.realEnd
+				runStart = $seg.RunAddress -ge 0 ? $seg.RunAddress : $seg.realStart
+				virtual  = $seg.Virtual
+			}
+		}
+
+		$segOrder = @{}
+		for ($i = 0; $i -lt $orderedSegments.Count; $i++) { $segOrder[$orderedSegments[$i].Name] = $i }
+
+		$lines = foreach ($line in $this.assembly) {
+			[ordered]@{
+				addr = $this.Segments.ResolveRunAddress($line.segmentName, $line.relOffset)
+				load = $this.Segments.ResolveLoadAddress($line.segmentName, $line.relOffset)
+				size = $line.bytes.Count
+				file = & $getFileId $line.fileName
+				line = $line.lineNumber
+				col  = $line.charPosition
+				seg  = $line.segmentName
+				kind = $line.kind
+			}
+		}
+		$lines = @($lines | Sort-Object -Property @{Expression = { $segOrder[$_.seg] }}, @{Expression = { $_.addr }})
+
+		$symbols = foreach ($sym in $this.symbolManager.GetSymbolTable()) {
+			$value = $sym.Value
+			$entry = [ordered]@{
+				name     = $sym.Name
+				fqName   = $sym.FQName
+				type     = "$($sym.Type)"
+				scope    = [int]$sym.Scope
+				instance = $sym.Instance
+				value    = $null
+				width    = $sym.Width
+				file     = & $getFileId $sym.Filename
+				line     = $sym.Line
+				col      = $sym.Column
+			}
+			if ($value -is [ValueType] -and $value -isnot [bool]) {
+				$entry.value = [long]$value
+			} elseif ($null -ne $value) {
+				$text = "$value"
+				$entry.valueText = $text.Length -gt 200 ? $text.Substring(0, 200) + '...' : $text
+			}
+			$entry
+		}
+
+		return [ordered]@{
+			format    = 'psasm-debuginfo'
+			version   = 1
+			assembler = [ordered]@{ version = $script:ModuleFullVersion }
+			build     = [ordered]@{
+				outFile     = $null
+				binaryHash  = $this.binaryHash
+				loadAddress = [int]$this.loadAddress
+			}
+			files     = @($files)
+			segments  = @($segmentList)
+			lines     = $lines
+			symbols   = @($symbols)
+		}
 	}
 
 

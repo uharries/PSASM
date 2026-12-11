@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/uharries/PSASM/docs/debuginfo.schema.json",
+  "title": "PSASM debug info",
+  "description": "Written by Invoke-Assembler -DebugInfoFile. Adding fields is not a breaking change; removing a field or changing its meaning bumps 'version'. Consumers must ignore unknown fields and refuse unknown versions. Lines and columns are 1-based. Addresses are numbers, not hex strings.",
+  "type": "object",
+  "required": ["format", "version", "assembler", "build", "files", "segments", "lines", "symbols"],
+  "properties": {
+    "format": { "const": "psasm-debuginfo" },
+    "version": { "const": 1 },
+    "assembler": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {
+        "version": { "type": ["string", "null"] }
+      }
+    },
+    "build": {
+      "type": "object",
+      "required": ["outFile", "binaryHash", "loadAddress"],
+      "properties": {
+        "outFile": { "type": ["string", "null"], "description": "Absolute path of the .prg, or null when no file was written." },
+        "binaryHash": { "type": "string", "pattern": "^[0-9A-F]{64}$", "description": "SHA-256 of the binary including the 2-byte load address header (== AssemblyResult.BinaryHash)." },
+        "loadAddress": { "$ref": "#/$defs/address" }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "virtual"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 0, "description": "Index into this array." },
+          "path": { "type": "string", "description": "Absolute path, or a pseudo name such as '<PipeLine>' for virtual files." },
+          "virtual": { "type": "boolean", "description": "True when the path is not a file on disk." }
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "start", "end", "runStart", "virtual"],
+        "properties": {
+          "name": { "type": "string" },
+          "start": { "type": "integer", "description": "First load address after layout (-1 if never placed)." },
+          "end": { "type": "integer", "description": "Last load address after layout (start - 1 when empty)." },
+          "runStart": { "type": "integer", "description": "Run address of the segment start; equals start unless the segment has a RunAddress." },
+          "virtual": { "type": "boolean", "description": "Virtual segments reserve addresses but emit no bytes." }
+        }
+      }
+    },
+    "lines": {
+      "description": "One entry per emitted statement, ordered by segment (layout order), then addr. Statements that emit nothing are not listed. A source line can appear many times (loops, macros).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["addr", "load", "size", "file", "line", "col", "seg", "kind"],
+        "properties": {
+          "addr": { "$ref": "#/$defs/address", "description": "Run address: where the CPU executes it. Use for breakpoints and PC mapping." },
+          "load": { "$ref": "#/$defs/address", "description": "Load address: where the bytes sit in the binary. Differs from addr only in segments with a RunAddress." },
+          "size": { "type": "integer", "minimum": 0 },
+          "file": { "type": ["integer", "null"], "description": "Id in 'files'." },
+          "line": { "type": "integer", "minimum": 0 },
+          "col": { "type": "integer", "minimum": 0 },
+          "seg": { "type": "string", "description": "Name in 'segments'." },
+          "kind": { "enum": ["code", "data"] }
+        }
+      }
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "fqName", "type", "scope", "instance", "value", "width", "file", "line", "col"],
+        "properties": {
+          "name": { "type": "string" },
+          "fqName": { "type": "string", "description": "Fully qualified, dot-separated name." },
+          "type": { "type": "string", "description": "SymbolType, e.g. Label, AnonymousLabel, Constant, Variable." },
+          "scope": { "type": "integer", "description": "Id of the scope the symbol is defined in (0 = global)." },
+          "instance": { "type": "integer", "minimum": 0, "description": "Index among symbols with the same name in the same scope (anonymous labels, redefinitions)." },
+          "value": { "type": ["integer", "null"], "description": "Numeric value, or null when the value is not a number (see valueText)." },
+          "valueText": { "type": "string", "description": "String form of a non-numeric value, truncated to 200 characters plus '...'." },
+          "width": { "type": "integer" },
+          "file": { "type": ["integer", "null"], "description": "Id in 'files' of the definition." },
+          "line": { "type": "integer" },
+          "col": { "type": "integer" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "address": { "type": "integer", "minimum": 0, "maximum": 65535 }
+  }
+}

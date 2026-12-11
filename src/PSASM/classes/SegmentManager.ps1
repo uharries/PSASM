@@ -65,7 +65,7 @@ class Segment {
 		$this.relativeMinPC = [math]::Min($minPC, $this.relativePC)
 		$this.relativePC += $chunk.Size
 		$rstart = $this.realStart -lt 0 ? 0 : $this.realStart
-		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.relativePC) : ($this.RunAddress + $this.relativePC)
+		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.contentOffset + $this.relativePC) : ($this.RunAddress + $this.relativePC)
 		$maxPC = $this.relativeMaxPC -lt 0 ? $this.relativePC : $this.relativeMaxPC
 		$this.relativeMaxPC = [math]::Max($maxPC, $this.relativePC)
 	}
@@ -73,14 +73,14 @@ class Segment {
 	[void] Reset() {
 		$this.Chunks.Clear()
 		$this.relativePC = 0
-		$this.PC = $this.RunAddress -ge 0 ? $this.RunAddress + $this.relativePC : $this.realStart -ge 0 ? $this.realStart + $this.relativePC : $this.relativePC
+		$this.PC = $this.RunAddress -ge 0 ? $this.RunAddress + $this.relativePC : $this.realStart -ge 0 ? $this.realStart + $this.contentOffset + $this.relativePC : $this.relativePC
 		$this.relativeMaxPC = -1
 		$this.relativeMinPC = -1
 	}
 
 	[int] GetEffectiveBaseAddress() {
 		# return ($this.RunAddress -lt 0) ? $this.realStart -lt 0 ? $this.StartAddress -lt 0 ? 0 : $this.StartAddress : $this.realStart : $this.RunAddress
-		return $this.realStart -lt 0 ? $this.StartAddress -lt 0 ? 0 : $this.StartAddress : $this.realStart
+		return $this.realStart -lt 0 ? $this.StartAddress -lt 0 ? 0 : $this.StartAddress : $this.realStart + $this.contentOffset
 	}
 
 	[void] SetPC([int]$addr) {
@@ -265,6 +265,20 @@ class SegmentManager {
 		}
 	}
 
+	# Address where a byte at segment-relative offset $relOffset is placed in the binary.
+	# BuildBinary() places chunks through this, so the debug info can't drift from the binary.
+	[int] ResolveLoadAddress([string]$segName, [int]$relOffset) {
+		$seg = $this.Segments[$segName]
+		return $seg.realStart + $seg.contentOffset + $relOffset
+	}
+
+	# Address the code at $relOffset executes from (differs from the load address when RunAddress is set)
+	[int] ResolveRunAddress([string]$segName, [int]$relOffset) {
+		$seg = $this.Segments[$segName]
+		return ($seg.RunAddress -ge 0) ? $seg.RunAddress + $relOffset : $this.ResolveLoadAddress($segName, $relOffset)
+	}
+
+
 	[byte[]] BuildBinary() {
 		$orderedSegments = $this.Segments.Values | Sort-Object -Property realStart, Order
 
@@ -355,7 +369,7 @@ class SegmentManager {
 		foreach ($seg in $orderedSegments) {
 			foreach ($chunk in $seg.Chunks) {
 				if ($chunk.Virtual -or $chunk.Size -le 0) { continue }
-				$dst = $seg.realStart + $seg.contentOffset + $chunk.Start - $binaryStart
+				$dst = $this.ResolveLoadAddress($seg.Name, $chunk.Start) - $binaryStart
 				if ($dst -lt 0 -or ($dst + $chunk.Size) -gt $buffer.Count) {
 					### not an error when the layout is still not converged...
 					### realStart may have been updated by SolveLayout(),

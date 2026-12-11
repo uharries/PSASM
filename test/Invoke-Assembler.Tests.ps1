@@ -521,6 +521,13 @@ Describe 'Segment Handling' {
 			($code | Invoke-Assembler -NoHostOutput).Binary | Should -Be $binary
 		}
 
+		It 'Assembles against the aligned content address, not the segment start: <code>' -TestCases @(
+			@{code = '.segment a -End 7 -Align -1; .word *' ; binary = @(0,0, 0,0,0,0,0,0, 0x06,0x00)}
+			@{code = '.segment a -Start $1001 -End $1005 -Align 4 -Fill; .word *' ; binary = @(0x01,0x10, 0,0,0, 0x04,0x10)}
+		) {
+			($code | Invoke-Assembler -NoHostOutput).Binary | Should -Be $binary
+		}
+
 		It 'Fails on invalid alignments' -TestCases @(
 			@{
 				code = '.segment a -Align -1; lda #1'

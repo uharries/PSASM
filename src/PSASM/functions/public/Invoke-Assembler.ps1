@@ -14,6 +14,11 @@
 	.PARAMETER OutFile
 	Specifies the name of the file the binary code is written to.
 
+	.PARAMETER DebugInfoFile
+	Specifies the name of the JSON debug info file (format 'psasm-debuginfo', see docs/debuginfo.schema.json).
+	Defaults to the OutFile name with the extension '.dbg.json'. Pass '' to disable.
+	Only written when the assembly succeeds.
+
 	.PARAMETER DumpPSFile
 	Specifies the name of the file the intermediate PowerShell code is written to.
 	This is mostly useful for debugging the Assembler itself.
@@ -71,6 +76,10 @@ function Invoke-Assembler {
 		[Parameter()]
 		[Alias("lst")]
 		[string]$ListFile = $SourceFile ? "$($SourceFile -replace '(.*)([.].*)','$1').lst" : $null,
+
+		[Parameter()]
+		[Alias("dbg")]
+		[string]$DebugInfoFile = $OutFile ? "$($OutFile -replace '(.*)([.].*)','$1').dbg.json" : $null,
 
 		[Parameter(ValueFromPipeline)]
 		[object]$InputObject,
@@ -233,6 +242,16 @@ function Invoke-Assembler {
 
 				Write-Host ("File Hash: {0:x}" -f $hash)
 			}
+		}
+
+		if ($DebugInfoFile -and $asmInfo.DebugInfo) {
+			if ($OutFile) {
+				$asmInfo.DebugInfo.build.outFile = (Resolve-Path -LiteralPath $OutFile).ProviderPath
+			}
+			if (-not(Test-Path -Path $DebugInfoFile)) {
+				$null = New-Item -Path $DebugInfoFile -Force
+			}
+			$asmInfo.DebugInfo | ConvertTo-Json -Depth 6 -Compress | Set-Content -Path $DebugInfoFile -Encoding utf8NoBOM -Force
 		}
 
 		return ($asmInfo)

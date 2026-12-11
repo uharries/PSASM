@@ -14,6 +14,7 @@ class AssemblyResult {
 	[string]$BinaryList
 	[string]$BinaryHash
 	[Token[]]$Tokens
+	[System.Collections.Specialized.OrderedDictionary]$DebugInfo
 
 	AssemblyResult() {}
 }
