@@ -329,6 +329,7 @@ class Assembler {
 		return [ordered]@{
 			format     = 'psasm-analysis'
 			version    = 1
+			parsed     = $parsed
 			assembled  = $assembled
 			files      = @($this.FileStack.AllContexts.FilePath | Select-Object -Unique)
 			symbols    = @($symbols)

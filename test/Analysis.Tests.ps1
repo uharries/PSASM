@@ -50,6 +50,7 @@ start:
 		It 'are listed with their location, type and defining line' {
 			$a = Get-FileAnalysis $code
 			$a.format | Should -Be 'psasm-analysis'
+			$a.parsed | Should -BeTrue
 			$a.assembled | Should -BeTrue
 			$a.errors | Should -BeNullOrEmpty
 			$s = Get-Symbol $a 'border'
@@ -154,6 +155,7 @@ start:
 	Context 'Errors' {
 		It 'still return what was found' {
 			$a = Get-FileAnalysis ".org `$1000`nstart: lda nope`n jmp start`nlater: nop`n"
+			$a.parsed | Should -BeTrue
 			$a.assembled | Should -BeFalse
 			$a.errors | Should -HaveCount 1
 			$a.errors[0].Message | Should -Be "Undefined symbol 'nope'"
@@ -163,9 +165,10 @@ start:
 			($a.references | Where-Object name -eq 'start').target | Should -Be '0:start'
 		}
 
-		It 'from parsing return the symbols declared before them' {
+		It 'from compiling the generated code still return the symbols' {
 			$a = Get-FileAnalysis ".org `$1000`nstart: nop`nna: {`n x = 1`n"
 			$a.errors | Should -HaveCount 1
+			$a.parsed | Should -BeTrue
 			$a.assembled | Should -BeFalse
 			Get-Symbol $a 'start' | Should -Not -BeNullOrEmpty
 		}
@@ -174,6 +177,7 @@ start:
 			$a = Get-FileAnalysis ".org `$1000`nstart: nop`n.include `"gone.s`"`n"
 			$a.errors | Should -HaveCount 1
 			$a.errors[0].Message | Should -BeLike "Include file not found: 'gone.s'*"
+			$a.parsed | Should -BeFalse
 			$a.symbols | Should -BeNullOrEmpty
 		}
 	}

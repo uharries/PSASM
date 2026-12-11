@@ -24,6 +24,7 @@
 	.OUTPUTS
 		System.Collections.Specialized.OrderedDictionary with:
 		  format, version   'psasm-analysis', 1
+		  parsed            Whether parsing succeeded (if not, symbols and references after the error are missing)
 		  assembled         Whether assembling succeeded (if not, values may be missing)
 		  files             Every file read
 		  symbols           name, fqName, type, scope, instance, file, line, column, length, value, detail (the defining line); key is "scope:name"
