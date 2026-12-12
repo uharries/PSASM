@@ -88,13 +88,16 @@ class SemanticParser {
 		$this.outTokens.Insert($index, [Token]::new([TokenType]::Unknown, $value))
 	}
 
+	# Block comments count as whitespace: lda /* x */ * is lda *
+	static [TokenType[]]$Insignificant = @([TokenType]::WhiteSpace, [TokenType]::CStyleBlockComment, [TokenType]::PSBlockComment)
+
 	[int] SkipWhitespace([int]$tokenIndex) {
-		while($this.inTokens[$tokenIndex].Type -eq [TokenType]::WhiteSpace) {$tokenIndex++}
+		while($this.inTokens[$tokenIndex].Type -in [SemanticParser]::Insignificant) {$tokenIndex++}
 		return $tokenIndex
 	}
 
 	[int] SkipWhitespaceBackwards([int]$tokenIndex) {
-		while($this.inTokens[$tokenIndex].Type -eq [TokenType]::WhiteSpace) {$tokenIndex--}
+		while($tokenIndex -ge 0 -and $this.inTokens[$tokenIndex].Type -in [SemanticParser]::Insignificant) {$tokenIndex--}
 		return $tokenIndex
 	}
 
