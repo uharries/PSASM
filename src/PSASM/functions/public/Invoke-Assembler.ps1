@@ -173,7 +173,7 @@ function Invoke-Assembler {
 			$asmInfo = $psasm.ToResult()
 			$asmInfo.Success = $false
 			$asmInfo.ErrorMessage = $_.Exception.Message
-			$asmInfo.Errors = @($psasm.ToDiagnostic($_))
+			$asmInfo.Errors = @($psasm.ToDiagnostics($_))
 			$_.Exception.Data["AssemblyResult"] = $asmInfo
 		}
 		$asmInfo.Warnings = @($psasm.Warnings)

@@ -100,7 +100,7 @@ Describe 'Invoke-Assembler Function' {
 			@{ code = 'lda #$ff			// Immediate Addressing'; binary = @(0,0,0xa9,0xff)}
 			@{ code = 'lda #255			// Immediate Addressing'; binary = @(0,0,0xa9,0xff)}
 			@{ code = 'lda #-1			// Immediate Addressing'; binary = @(0,0,0xa9,0xff)}
-			@{ code = 'lda #-256		// Immediate Addressing'; binary = @(0,0,0xa9,0x00)}
+			@{ code = 'lda #-128		// Immediate Addressing'; binary = @(0,0,0xa9,0x80)}
 			@{ code = 'inc $d020		// Absolute Addressing'; binary = @(0,0,0xee,0x20,0xd0)}
 			@{ code = 'lda $d020,x		// Absolute X Indexed Addressing'; binary = @(0,0,0xbd,0x20,0xd0)}
 			@{ code = 'lda $d020 , x	// Absolute X Indexed Addressing'; binary = @(0,0,0xbd,0x20,0xd0)}
@@ -117,7 +117,7 @@ Describe 'Invoke-Assembler Function' {
 			@{ code = 'lda#$ff'; binary = @(0,0,0xa9,0xff)}
 			@{ code = 'lda#255'; binary = @(0,0,0xa9,0xff)}
 			@{ code = 'lda#-1'; binary = @(0,0,0xa9,0xff)}
-			@{ code = 'lda#-256'; binary = @(0,0,0xa9,0x00)}
+			@{ code = 'lda#-128'; binary = @(0,0,0xa9,0x80)}
 			@{ code = 'inc$d020'; binary = @(0,0,0xee,0x20,0xd0)}
 			@{ code = 'lda$d020,x'; binary = @(0,0,0xbd,0x20,0xd0)}
 			@{ code = 'lda$d020,y'; binary = @(0,0,0xb9,0x20,0xd0)}

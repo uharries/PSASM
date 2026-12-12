@@ -22,11 +22,11 @@ This project aims to develop a 6502 cross assembler using PowerShell, harnessing
 - PowerShell variables with a name in the range of `$0 - $ffff` are not possible due to support for prefixing hexadecimal numbers with `$`. This can be quite annoying for macros if you're used to using simple `$a`, `$b`, `$c` named argument names... sorry!
 - PowerShell labels `:label` used with `break :label` in loops is not currently supported.
 - ZeroPage adressing is always chosen, if possible. There is currently no way to force it or force absolute addressing instead.
-- Operands are silently truncated to the width of the applicable addressing mode. This means that e.g. `lda #-256` will load the value `0` to the accumulator and `lda $12345` will load the value stored at address `$2345` to the accumulator.
 - Doing inline arithmetic like `$var/2+3` is of course fully supported, but follows PowerShell parsing rules and restrictions, which in short means that you are in many cases forced to enclose the expression in parenthesis.
 
 ## Some Design Choices
 Since I am trying to retrofit 6502 assembly onto the PowerShell engine, there are some inherent limitations and design choices.
+- Values must fit where they go, or assembly fails with an error: -128 to 255 for an immediate operand or a `.byte`, -32768 to 65535 for a `.word`, $0000-$FFFF for an address, 0-255 for a zero page address, and -128 to +127 bytes for a branch. To use part of a larger value, say so: `lda #<value` for its low byte, `lda #>value` for its high byte.
 - Symbols, which have no identifying markers really, are supported in many PowerShell contexts, but not checked against all possible conflicts. Currently you can define labels that conflict with PowerShell or the assembler itself, but you cannot refer to them if they are a PowerShell keyword, an assembler directive or an assembler mnemonic. As symbols may change values between passes, special care needs to be taken when used outside of instructions and directives.
 - To support traditional 6502 coding conventions, hexadecimal numbers can be specified with the prefix `$` as well as PowerShell's native `0x` prefix. This creates a conflict with PowerShell variables named in the hexadecimal range of `$0000 - $ffff`, where any potential variable you may define, like e.g. `$c64`, `$c0` etc. will be treated as the hexadecimal numbers instead of PowerShell variables.
 - Similarly the binary notation prefix `%`is allowed in addition to PowerShell's native `0b` prefix, however there are no known limitations as a result of this.

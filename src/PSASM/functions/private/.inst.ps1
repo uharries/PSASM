@@ -45,8 +45,17 @@ function .inst {
 		}
 	}
 
+	$where = @($InvocationFile, $InvocationLine, $InvocationColumn)
 	if ($AddressingMode -match 'Relative') {
-		$Operand = [byte](($Operand - $psasm.Segments.Current.PC - 2) -band 255)
+		$offset = $Operand - $psasm.Segments.Current.PC - 2
+		$psasm.CheckRange($offset, -128, 127, "The branch target is {0} bytes away; a branch reaches -128 to +127 (use jmp)", $where[0], $where[1], $where[2])
+		$Operand = [byte]($offset -band 255)
+	} elseif ($AddressingMode -eq 'Immediate') {
+		$psasm.CheckRange($Operand, -128, 255, "Value {0} does not fit in a byte (use < or > for its low or high byte)", $where[0], $where[1], $where[2])
+	} elseif ([MOS6502]::OperandSize.$AddressingMode -eq 8) {
+		$psasm.CheckRange($Operand, 0, 255, "Address {0} is not on the zero page", $where[0], $where[1], $where[2])
+	} elseif ([MOS6502]::OperandSize.$AddressingMode -eq 16) {
+		$psasm.CheckRange($Operand, 0, 0xffff, "Address {0} is outside `$0000-`$FFFF", $where[0], $where[1], $where[2])
 	}
 
 	if ([MOS6502]::OperandSize.$AddressingMode -eq 16) {

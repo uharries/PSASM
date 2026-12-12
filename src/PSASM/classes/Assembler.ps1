@@ -16,6 +16,8 @@ class Assembler {
 	[SegmentManager]$Segments
 	[System.Collections.Generic.List[Diagnostic]]$Warnings = [System.Collections.Generic.List[Diagnostic]]::new()
 	hidden [System.Collections.Generic.List[Diagnostic]]$passWarnings = [System.Collections.Generic.List[Diagnostic]]::new()
+	# Values that don't fit where they go (see CheckRange); only those left in the last pass are errors
+	hidden [System.Collections.Generic.List[Diagnostic]]$passErrors = [System.Collections.Generic.List[Diagnostic]]::new()
 
 
 	Assembler() {
@@ -144,6 +146,7 @@ class Assembler {
 			$psError=$null
 			$psWarnings=$null
 			$this.passWarnings.Clear()
+			$this.passErrors.Clear()
 
 			try {
 				$sb = [ScriptBlock]::Create(($this.psSource | out-string))
@@ -204,6 +207,12 @@ class Assembler {
 				foreach ($w in $psWarnings) {
 					$this.Warnings.Add($this.ToDiagnostic($w.Message, $null, $w.InvocationInfo, $null, 'warning'))
 				}
+				if ($this.passErrors.Count -gt 0) {
+					$this.binary = $null
+					$ex = [System.Exception]::new($this.passErrors[0].ToString())
+					$ex.Data['PSASM.Diagnostics'] = $this.passErrors.ToArray()
+					throw $ex
+				}
 			}
 		}
 
@@ -257,7 +266,7 @@ class Assembler {
 				$this.Assemble()
 				$assembled = $true
 			} catch {
-				$errors.Add($this.ToDiagnostic($_))
+				$errors.AddRange([Diagnostic[]]$this.ToDiagnostics($_))
 			}
 		}
 
@@ -346,6 +355,43 @@ class Assembler {
 	###
 	### Diagnostics: errors and warnings located in the source
 	###
+
+	# Reports value as an error if it is outside min..max, once the passes have settled (early passes see
+	# placeholders for symbols not known yet). what describes the problem, e.g. "does not fit in a byte".
+	[void] CheckRange([object]$value, [long]$min, [long]$max, [string]$what, [string]$file, [int]$line, [int]$column) {
+		# In a list like 1, 2, -3 PowerShell passes -3 as text
+		$number = 0L
+		if ($value -is [string] -and [long]::TryParse($value, [ref]$number)) {
+			$value = $number
+		}
+		if ($value -isnot [ValueType] -or $value -is [bool] -or ($value -ge $min -and $value -le $max)) {
+			return
+		}
+		$d = [Diagnostic]::new('error', ($what -f [Assembler]::FormatValue($value)))
+		$d.File = $file
+		$d.Line = $line
+		$d.Column = $column
+		$this.MeasureToken($d, $null)
+		$this.passErrors.Add($d)
+	}
+
+	# 300 ($12C); negative values in decimal only
+	static [string] FormatValue([object]$value) {
+		if ($value -is [double] -or $value -is [float] -or $value -is [decimal]) {
+			if ($value -ne [Math]::Floor($value)) { return "$value" }
+		}
+		$n = [long]$value
+		return $n -lt 0 ? "$n" : ('{0} (${1:X})' -f $n, $n)
+	}
+
+	# The errors that stopped parsing or assembly: the ones the last pass collected, or the one thrown
+	[Diagnostic[]] ToDiagnostics([System.Management.Automation.ErrorRecord]$err) {
+		$collected = $err.Exception.Data['PSASM.Diagnostics']
+		if ($collected) {
+			return $collected
+		}
+		return @($this.ToDiagnostic($err))
+	}
 
 	# The error that stopped parsing or assembly, located in the source where possible
 	[Diagnostic] ToDiagnostic([System.Management.Automation.ErrorRecord]$err) {
