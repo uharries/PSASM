@@ -104,6 +104,18 @@ Describe 'Diagnostics' {
 		}
 	}
 
+	Context 'Comments' {
+		It 'an unclosed <comment> is an error where it starts, not a hang' -TestCases @(
+			@{ comment = '<#'; code = ".org `$1000`n  lda #<#`n"; line = 2; column = 8 }
+			@{ comment = '/*'; code = ".org `$1000`n  nop`n/* open`n"; line = 3; column = 1 }
+		) {
+			$e = Get-AssemblyError $code
+			$e.Message | Should -BeLike "Comment $comment is never closed with *"
+			$e.Line | Should -Be $line
+			$e.Column | Should -Be $column
+		}
+	}
+
 	Context 'Values out of range' {
 		It '<code> is an error: <message>' -TestCases @(
 			@{ code = 'lda #300'; message = 'Value 300 ($12C) does not fit in a byte (use < or > for its low or high byte)' }

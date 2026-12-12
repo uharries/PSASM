@@ -123,13 +123,14 @@ class Tokenizer {
 
 	[Token] ScanBlockComment([TokenType]$tokenType) {
 		$this.SkipChar()
-		switch ($tokenType) {
-			{$_ -eq [TokenType]::CStyleBlockComment} {
-				while(-not ($this.GetChar() -eq '*' -and $this.PeekChar() -eq '/')) {}
+		$open, $close = $tokenType -eq [TokenType]::CStyleBlockComment ? '/*', '*/' : '<#', '#>'
+		while ($true) {
+			$c = $this.GetChar()
+			# The end of the file (as while typing <# before #>): an error, not a loop forever
+			if ($this.lastReadWasEOF) {
+				throw "Comment $open is never closed with ${close} at line $($this.tline), column $($this.tcolumn) in '$($this.tfile)'"
 			}
-			{$_ -eq [TokenType]::PSBlockComment} {
-				while(-not ($this.GetChar() -eq '#' -and $this.PeekChar() -eq '>')) {}
-			}
+			if ($c -eq $close[0] -and $this.PeekChar() -eq $close[1]) { break }
 		}
 		$this.SkipChar()
 		return $this.NewToken($tokenType)

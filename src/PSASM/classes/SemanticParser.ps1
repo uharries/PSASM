@@ -477,6 +477,11 @@ class SemanticParser {
 				# $this.AddToken(($token.Value -replace '//',' #'))
 			}
 
+			([TokenType]::PSLineComment) {
+				# PowerShell starts a comment only at the start of a word: lda #2#x would end -InvocationColumn 1#x
+				$this.AddToken(" $($token.Value)")
+			}
+
 			([TokenType]::NumericLiteral) {
 				$s = $token.Value
 				if($s[0] -eq '$') {$s=$s -replace '[$]','0x'}

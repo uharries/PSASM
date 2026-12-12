@@ -206,6 +206,9 @@ Describe 'Invoke-Assembler Function' {
 			# A member of a .NET object is not the symbol with its name
 			@{ code = 'Length=3;$s="abcd";.byte ($s)?.Length, Length'; binary = @(0,0,4,3)}
 			@{ code = 'Max=9;.byte ([Math]::Max(1,2)), Max'; binary = @(0,0,2,9)}
+			# A # comment right after an operand is a comment, also after a block comment
+			@{ code = 'lda #2#x'; binary = @(0,0,0xa9,0x02)}
+			@{ code = 'lda #<##>2#asd'; binary = @(0,0,0xa9,0x02)}
 			# A block comment doesn't change what * means
 			@{ code = 'bpl /* patched */ *'; binary = @(0,0,0x10,0xfe)}
 			@{ code = 'bpl <# patched #> *+2'; binary = @(0,0,0x10,0x00)}
