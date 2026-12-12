@@ -206,6 +206,18 @@ Describe 'Invoke-Assembler Function' {
 			# A member of a .NET object is not the symbol with its name
 			@{ code = 'Length=3;$s="abcd";.byte ($s)?.Length, Length'; binary = @(0,0,4,3)}
 			@{ code = 'Max=9;.byte ([Math]::Max(1,2)), Max'; binary = @(0,0,2,9)}
+			# # is the immediate marker only at the start of the operand of an instruction that has an
+			# immediate mode; anywhere else it starts a comment
+			@{ code = 'nop # comment'; binary = @(0,0,0xea)}
+			@{ code = 'inx #1'; binary = @(0,0,0xe8)}
+			@{ code = 'asl # comment'; binary = @(0,0,0x0a)}
+			@{ code = 'sta $d020 # comment'; binary = @(0,0,0x8d,0x20,0xd0)}
+			@{ code = 'lda ($fb),y #comment'; binary = @(0,0,0xb1,0xfb)}
+			@{ code = 'jmp 0 # comment'; binary = @(0,0,0x4c,0,0)}
+			@{ code = 'ldx #$10 ; nop # comment'; binary = @(0,0,0xa2,0x10,0xea)}
+			@{ code = 'LDA #1'; binary = @(0,0,0xa9,0x01)}
+			@{ code = 'lda /* x */ #1'; binary = @(0,0,0xa9,0x01)}
+			@{ code = 'lda op:#7; lda op'; binary = @(0,0,0xa9,0x07,0xa5,0x01)}
 			# A # comment right after an operand is a comment, also after a block comment
 			@{ code = 'lda #2#x'; binary = @(0,0,0xa9,0x02)}
 			@{ code = 'lda #<##>2#asd'; binary = @(0,0,0xa9,0x02)}

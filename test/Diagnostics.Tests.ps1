@@ -46,11 +46,20 @@ Describe 'Diagnostics' {
 		}
 
 		It 'an addressing mode the instruction does not have' {
-			$e = Get-AssemblyError ".org `$1000`n  nop`n  inx #1 ; comment`n"
-			$e.Message | Should -Be "Unknown addressing mode 'Immediate' for mnemonic 'inx'"
+			$e = Get-AssemblyError ".org `$1000`n  nop`n  stx `$1000,x ; comment`n"
+			$e.Message | Should -Be "Unknown addressing mode 'AbsoluteIndexedX' for mnemonic 'stx'"
 			$e.Line | Should -Be 3
 			$e.Column | Should -Be 3
-			$e.Length | Should -Be 6   # the statement, without the comment
+			$e.Length | Should -Be 11   # the statement, without the comment
+		}
+
+		It 'an instruction without its operand, also when # starts a comment because it has no immediate mode' -TestCases @(
+			@{ code = 'sta' }
+			@{ code = 'sta #5' }
+		) {
+			$e = Get-AssemblyError ".org `$1000`n  $code`n"
+			$e.Message | Should -Be "The instruction 'sta' needs an operand"
+			$e.Line | Should -Be 2
 		}
 
 		It 'a tokenizer error' {
@@ -99,8 +108,8 @@ Describe 'Diagnostics' {
 		}
 
 		It 'ErrorMessage keeps the full message' {
-			$result = Invoke-FileAssembly ".org `$1000`n  inx #1`n"
-			$result.ErrorMessage | Should -Match "Unknown addressing mode 'Immediate' for mnemonic 'inx' at line 2, column 3 in '"
+			$result = Invoke-FileAssembly ".org `$1000`n  stx `$1000,x`n"
+			$result.ErrorMessage | Should -Match "Unknown addressing mode 'AbsoluteIndexedX' for mnemonic 'stx' at line 2, column 3 in '"
 		}
 	}
 

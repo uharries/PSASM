@@ -20,6 +20,10 @@ function .inst {
 	)
 
 	if (-not [MOS6502]::opcodes.$Mnemonic.ContainsKey($AddressingMode)) {
+		if ($AddressingMode -eq 'Implied') {
+			# No operand (sta, or sta # x where # starts a comment)
+			throw "The instruction '$Mnemonic' needs an operand at line $InvocationLine, column $InvocationColumn in '$InvocationFile'"
+		}
 		throw "Unknown addressing mode '$AddressingMode' for mnemonic '$Mnemonic' at line $InvocationLine, column $InvocationColumn in '$InvocationFile'"
 	}
 

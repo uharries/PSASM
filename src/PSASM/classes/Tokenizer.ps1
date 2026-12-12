@@ -341,15 +341,15 @@ class Tokenizer {
 				return $this.NewToken([TokenType]::LAngle)
 			}
 			'#' {
-				$i=-1
-				while($this.tokens[$i].Type -notin $null, [TokenType]::SemiColon, [TokenType]::NewLine){
-					if($this.tokens[$i].Type -eq [TokenType]::Hash) {
-						return $this.ScanLineComment([TokenType]::PSLineComment)
-					}
-					if($this.tokens[$i].Type -eq [TokenType]::Mnemonic) {
-						return $this.NewToken([TokenType]::Hash)
-					}
+				# The immediate operand marker only at the start of the operand of an instruction that has an
+				# immediate mode (lda #1, lda :#0, lda /* x */ #1); anywhere else a comment (nop # x, sta $d020 # x)
+				$i = -1
+				while ($this.tokens[$i].Type -in [TokenType]::WhiteSpace, [TokenType]::CStyleBlockComment, [TokenType]::PSBlockComment, [TokenType]::Label, [TokenType]::AnonymousLabel) {
 					$i--
+				}
+				$prev = $this.tokens[$i]
+				if ($prev.Type -eq [TokenType]::Mnemonic -and [MOS6502]::OpCodes[$prev.Value]?.ContainsKey('Immediate')) {
+					return $this.NewToken([TokenType]::Hash)
 				}
 				return $this.ScanLineComment([TokenType]::PSLineComment)
 			}

@@ -23,6 +23,8 @@ Get-ChildItem -Path "$PSScriptRoot\Enums\*.ps1" -ErrorAction Ignore | ForEach-Ob
 . "$PSScriptRoot\Classes\InputFileStack.ps1"
 . "$PSScriptRoot\Classes\SourceExtent.ps1"
 . "$PSScriptRoot\Classes\Token.ps1"
+# Before the Tokenizer, which asks it which instructions have an immediate mode
+. "$PSScriptRoot\Classes\MOS6502.ps1"
 . "$PSScriptRoot\Classes\Tokenizer.ps1"
 . "$PSScriptRoot\Classes\Scope.ps1"
 . "$PSScriptRoot\Classes\ScopeManager.ps1"
@@ -31,7 +33,6 @@ Get-ChildItem -Path "$PSScriptRoot\Enums\*.ps1" -ErrorAction Ignore | ForEach-Ob
 . "$PSScriptRoot\Classes\SemanticParser.ps1"
 . "$PSScriptRoot\Classes\PSASMAttribute.ps1"
 . "$PSScriptRoot\Classes\AssemblyLine.ps1"
-. "$PSScriptRoot\Classes\MOS6502.ps1"
 . "$PSScriptRoot\Classes\Diagnostic.ps1"
 . "$PSScriptRoot\Classes\AssemblyResult.ps1"
 . "$PSScriptRoot\Classes\SegmentManager.ps1"
