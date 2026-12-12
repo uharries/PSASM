@@ -549,7 +549,10 @@ class SemanticParser {
 			}
 
 			([TokenType]::Asterisk) {
-				if ($this.IsPrevToken($tokenIndex, [TokenType[]]@([TokenType]::Equals, [TokenType]::Comma, [TokenType]::Divide, [TokenType]::Minus, [TokenType]::Modulo, [TokenType]::Plus, [TokenType]::Asterisk, [TokenType]::LAngle, [TokenType]::RAngle, [TokenType]::LParen, [TokenType]::Mnemonic, [TokenType]::Directive))) {
+				# Past a label on the operand (bpl :*, bpl op:*), which marks the operand's address for self-modifying code
+				$prev = $tokenIndex
+				do { $prev = $this.SkipWhitespaceBackwards($prev - 1) } while ($prev -gt 0 -and $this.inTokens[$prev].Type -in [TokenType]::Label, [TokenType]::AnonymousLabel)
+				if ($this.IsPrevToken($prev + 1, [TokenType[]]@([TokenType]::Equals, [TokenType]::Comma, [TokenType]::Divide, [TokenType]::Minus, [TokenType]::Modulo, [TokenType]::Plus, [TokenType]::Asterisk, [TokenType]::LAngle, [TokenType]::RAngle, [TokenType]::LParen, [TokenType]::Mnemonic, [TokenType]::Directive))) {
 					$this.AddToken("(.pc)")
 					break;
 				}

@@ -209,6 +209,10 @@ Describe 'Invoke-Assembler Function' {
 			# A block comment doesn't change what * means
 			@{ code = 'bpl /* patched */ *'; binary = @(0,0,0x10,0xfe)}
 			@{ code = 'bpl <# patched #> *+2'; binary = @(0,0,0x10,0x00)}
+			# Nor does a label on the operand (for self-modifying code)
+			@{ code = 'bpl :*'; binary = @(0,0,0x10,0xfe)}
+			@{ code = 'jmp :*'; binary = @(0,0,0x4c,0x00,0x00)}
+			@{ code = 'bpl op:*;lda op'; binary = @(0,0,0x10,0xfe,0xa5,0x01)}
 		) {
 			($code | Invoke-Assembler -NoHostOutput).Binary | Should -Be $binary
 		}
