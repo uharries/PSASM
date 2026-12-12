@@ -56,6 +56,28 @@ class SemanticParser {
 		return $head.Type -eq [TokenType]::Identifier -and $afterEquals
 	}
 
+	# The parameters in a macro definition, .macro name($a, $b = 2) { ... }, as .macro reads them: name and default
+	[object[]] MacroParameters([int]$nameIndex) {
+		$i = $this.SkipWhitespace($nameIndex + 1)
+		if ($this.inTokens[$i].Type -ne [TokenType]::LParen) { return @() }
+		$text = [System.Text.StringBuilder]::new()
+		$depth = 0
+		for (; $i -lt $this.inTokens.Count; $i++) {
+			$t = $this.inTokens[$i]
+			if ($t.Type -eq [TokenType]::LParen) { $depth++; if ($depth -eq 1) { continue } }
+			if ($t.Type -eq [TokenType]::RParen) { $depth--; if ($depth -eq 0) { break } }
+			if ($t.Type -in [TokenType]::EOF, [TokenType]::LCurly) { break }
+			$null = $text.Append($t.Value)
+		}
+		$list = $text.ToString().Trim()
+		if (-not $list) { return @() }
+		return @(foreach ($p in ($list -split '\s*,\s*')) {
+			if ($p -match '^(?<name>\$\w+)(?:\s*=\s*(?<default>.+))?$') {
+				[ordered]@{ name = $Matches['name']; default = $Matches['default'] }
+			}
+		})
+	}
+
 	[void] Run([InputFileStack]$FileStack) {
 		$this.tokenizer = [Tokenizer]::new($FileStack)
 		$this.inTokens = $this.tokenizer.tokens
@@ -294,7 +316,7 @@ class SemanticParser {
 		            if ($token.Value -match '\.mac(ro)?') {
 						if ($this.IsNextToken($tokenIndex, [TokenType[]]@([TokenType]::Identifier,[TokenType]::Directive))) {
 							$ti = $this.SkipToNextToken($tokenIndex)
-							$this.Macros.Add([pscustomobject]@{ScopeID = $scopeid;Name = $this.inTokens[$ti].Value})
+							$this.Macros.Add([pscustomobject]@{ScopeID = $scopeid;Name = $this.inTokens[$ti].Value;Parameters = $this.MacroParameters($ti)})
 							$this.symbolManager.AddUnresolvedSymbol($this.inTokens[$ti].Value, [SymbolType]::Macro, $scopeId, $this.inTokens[$ti].Extent)
 						} else {
 							throw "Macro definition missing name at line $($token.Extent.Line), column $($token.Extent.Column) in '$($token.Extent.Filename)'"
