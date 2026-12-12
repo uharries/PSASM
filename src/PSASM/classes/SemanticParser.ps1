@@ -398,7 +398,9 @@ class SemanticParser {
 					break
 				}
 
-				if (-not $this.IsPrevToken($tokenIndex, [TokenType]::ColonColon)) {
+				# A member of a .NET object or type ($x?.ToString(), [Math]::Max), never a symbol
+				$isMember = $this.IsPrevToken($tokenIndex, [TokenType[]]@([TokenType]::ColonColon, [TokenType]::Dot, [TokenType]::NullConditionalProperty))
+				if (-not $isMember) {
 					# Check if next token is '=' (assignment) - if so, convert to .label call
 					if ($this.IsNextToken($ti, [TokenType]::Equals)) {
 						# $this.symbolManager.AddUnresolvedSymbol($tval, $this.scopeManager.GetCurrentScope(), $token.Filename, $token.Line, $token.Column)
@@ -454,7 +456,7 @@ class SemanticParser {
 				}
 
 				# Not a symbol PSASM knows; where one goes, record it as a use of an undefined name
-				if (-not $this.IsPrevToken($tokenIndex, [TokenType]::ColonColon) -and $this.IsOperand($tokenIndex) -and
+				if (-not $isMember -and $this.IsOperand($tokenIndex) -and
 					-not $this.symbolManager.TestSymbol($tval, $this.scopeManager.GetCurrentScope())) {
 					$this.AddReference($tval, $token, $this.inTokens[$ti], 'symbol')
 				}

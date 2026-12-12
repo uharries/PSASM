@@ -136,6 +136,13 @@ start:
 			$a.references | Should -BeNullOrEmpty
 		}
 
+		It 'are not members of .NET objects and types' {
+			$code = ".org `$0801`n`$Address = 2061`n.text `$9e, (`$Address)?.ToString(), 0`n.byte ([Math]::Max(1, 2))`n"
+			$a = Get-FileAnalysis $code
+			$a.errors | Should -BeNullOrEmpty
+			$a.references | Should -BeNullOrEmpty
+		}
+
 		It 'include macro calls' {
 			$a = Get-FileAnalysis ".org `$1000`n.macro wait {`n nop`n}`n wait`n"
 			$ref = @($a.references | Where-Object kind -eq 'macro')[0]

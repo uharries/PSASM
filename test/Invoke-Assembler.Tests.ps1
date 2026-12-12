@@ -203,6 +203,9 @@ Describe 'Invoke-Assembler Function' {
 			@{ code = '.byte x;x=1'; binary = @(0,0,1)}
 			@{ code = '.byte x;x=1;x=2'; binary = @(0,0,1)}
 			@{ code = '.byte x;x=1;.byte x;x=2'; binary = @(0,0,1,1)}
+			# A member of a .NET object is not the symbol with its name
+			@{ code = 'Length=3;$s="abcd";.byte ($s)?.Length, Length'; binary = @(0,0,4,3)}
+			@{ code = 'Max=9;.byte ([Math]::Max(1,2)), Max'; binary = @(0,0,2,9)}
 		) {
 			($code | Invoke-Assembler -NoHostOutput).Binary | Should -Be $binary
 		}
