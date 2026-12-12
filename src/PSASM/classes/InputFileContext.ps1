@@ -50,7 +50,7 @@ class InputFileContext {
     }
 
     [char] ReadChar() {
-        if ($this.IsEOF()) { return 0 }
+        if ($this.Index -ge $this.Length) { return 0 }
 
         $ch = $this.Content[$this.Index]
         $this.Index++
@@ -58,7 +58,7 @@ class InputFileContext {
         $code = [int][char]$ch
 
         # newline family
-        if ($code -in 10,8232,8233) {
+        if ($code -eq 10 -or $code -eq 8232 -or $code -eq 8233) {
             $this.Line++
             $this.Column = 1
             return "`n"

@@ -10,27 +10,6 @@ class AssemblyLine {
 	[int]$relOffset		# Segment-relative offset at emit time (Segment.relativePC), resolved to final addresses after layout
 	[string]$kind		# 'code' | 'data'
 
-	AssemblyLine([string]$segmentName, [UInt16]$addr, [byte[]]$bytes, [int]$lineNumber, [int]$charPosition, [string]$asmLineText, [string]$psLineText, [string]$fileName) {
-		$this.segmentName = $segmentName;
-		$this.addr = $addr;
-		$this.bytes = $bytes;
-		$this.lineNumber = $lineNumber;
-		$this.charPosition = $charPosition;
-		$this.asmLineText = $asmLineText;
-		$this.psLineText = $psLineText;
-		$this.fileName = $fileName;
-	}
-
-	AssemblyLine([string]$segmentName, [UInt16]$addr, [int]$relOffset, [string]$kind, [byte[]]$bytes, [int]$lineNumber, [int]$charPosition, [string]$asmLineText, [string]$psLineText, [string]$fileName) {
-		$this.segmentName = $segmentName;
-		$this.addr = $addr;
-		$this.relOffset = $relOffset;
-		$this.kind = $kind;
-		$this.bytes = $bytes;
-		$this.lineNumber = $lineNumber;
-		$this.charPosition = $charPosition;
-		$this.asmLineText = $asmLineText;
-		$this.psLineText = $psLineText;
-		$this.fileName = $fileName;
-	}
+	# No constructors on purpose: with one, PowerShell runs it as script, and [AssemblyLine]::new() costs 5-10 times more
+	# (this is made thousands of times per pass). Create it with [AssemblyLine]::new() and set the fields.
 }

@@ -1,15 +1,11 @@
 class Chunk {
 	[int]$Start
 	[int]$Size
-	[bool]$Virtual = $false
+	[bool]$Virtual
 	[byte[]]$Bytes
 
-	Chunk([int]$start, [int]$size, [byte[]]$bytes, [bool]$virtual) {
-		$this.Start = $start
-		$this.Size = $size
-		$this.Virtual = $virtual
-		$this.Bytes = $bytes
-	}
+	# No constructors on purpose: with one, PowerShell runs it as script, and [Chunk]::new() costs 5-10 times more
+	# (this is made thousands of times per pass). Create it with [Chunk]::new() and set the fields.
 }
 
 
@@ -60,14 +56,16 @@ class Segment {
 		if ($this.Virtual) {
 			$chunk.Virtual = $true
 		}
-		$this.Chunks.Add($chunk)
-		$minPC = $this.relativeMinPC -lt 0 ? $this.relativePC : $this.relativeMinPC
-		$this.relativeMinPC = [math]::Min($minPC, $this.relativePC)
-		$this.relativePC += $chunk.Size
+		# (Through IList: a method on a generic collection costs about 7 us from PowerShell, through the interface under 2 us)
+		[void]([System.Collections.IList]$this.Chunks).Add($chunk)
+		# (Comparisons rather than [math]::Min/Max: calling a .NET method costs more from PowerShell)
+		$rel = $this.relativePC
+		if ($this.relativeMinPC -lt 0 -or $rel -lt $this.relativeMinPC) { $this.relativeMinPC = $rel }
+		$rel += $chunk.Size
+		$this.relativePC = $rel
 		$rstart = $this.realStart -lt 0 ? 0 : $this.realStart
-		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.contentOffset + $this.relativePC) : ($this.RunAddress + $this.relativePC)
-		$maxPC = $this.relativeMaxPC -lt 0 ? $this.relativePC : $this.relativeMaxPC
-		$this.relativeMaxPC = [math]::Max($maxPC, $this.relativePC)
+		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.contentOffset + $rel) : ($this.RunAddress + $rel)
+		if ($this.relativeMaxPC -lt 0 -or $rel -gt $this.relativeMaxPC) { $this.relativeMaxPC = $rel }
 	}
 
 	[void] Reset() {
@@ -151,12 +149,12 @@ class SegmentManager {
 	}
 
 	[void] Emit([byte[]] $bytes) {
-		$this.Current.AddChunk([Chunk]::new(
-			$this.Current.relativePC,
-			$bytes.Count,
-			$bytes,
-			$this.Current.Virtual
-		))
+		$chunk = [Chunk]::new()
+		$chunk.Start = $this.Current.relativePC
+		$chunk.Size = $bytes.Count
+		$chunk.Bytes = $bytes
+		$chunk.Virtual = $this.Current.Virtual
+		$this.Current.AddChunk($chunk)
 	}
 
 	[void] Reset() {

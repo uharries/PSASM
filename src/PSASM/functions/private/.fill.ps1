@@ -8,6 +8,7 @@ function .fill {
 	)
 
 	if ($count -gt 0) {
-		.byte -Values (0..($count-1) | ForEach-Object $data) -InvocationFile $InvocationFile -InvocationLine $InvocationLine -InvocationColumn $InvocationColumn
+		# .ForEach() rather than ForEach-Object: the same, without the cost of a pipeline per item
+		.byte -Values (0..($count-1)).ForEach($data) -InvocationFile $InvocationFile -InvocationLine $InvocationLine -InvocationColumn $InvocationColumn
 	}
 }

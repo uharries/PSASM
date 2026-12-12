@@ -1,6 +1,9 @@
 class Tokenizer {
 	[InputFileStack]$fileStack
-    [System.Collections.Generic.List[char]]$InputData
+	# Every character read so far, in order across files ($inputCount of them), so UnGetChar() can step back.
+	# A plain array, as List[char].Add() costs about a hundred times more than an array store from PowerShell.
+	[char[]]$InputData
+	[int]$inputCount
 	[int]$cpos
 	[bool]$lastReadWasEOF	# The last GetChar() hit EOF and consumed nothing
 	[int]$tokenStart
@@ -14,10 +17,32 @@ class Tokenizer {
 	[bool]$sawQuestionMark
 	[hashtable]$state
 	[hashtable]$PendingDirective
+	# The character and word tests (see globals/common.ps1), as fields: quicker to reach than script variables
+	hidden [bool[]]$isDigit
+	hidden [bool[]]$isHex
+	hidden [bool[]]$isBin
+	hidden [bool[]]$isIdentifier
+	hidden [bool[]]$isIdentifierStart
+	hidden [bool[]]$isWordChar
+	hidden [bool[]]$isWhiteSpace
+	hidden [hashtable]$isPSKeyword
+	hidden [hashtable]$isPSASMFunction
+	hidden [hashtable]$isMnemonic
 
 	Tokenizer([InputFileStack]$fileStack) {
 		$this.fileStack = $fileStack
-		$this.InputData = [System.Collections.Generic.List[char]]::new()
+		$this.InputData = [char[]]::new(4096)
+		$this.inputCount = 0
+		$this.isDigit = $script:IsDigit
+		$this.isHex = $script:IsHex
+		$this.isBin = $script:IsBin
+		$this.isIdentifier = $script:IsIdentifier
+		$this.isIdentifierStart = $script:IsIdentifierStart
+		$this.isWordChar = $script:IsWordChar
+		$this.isWhiteSpace = $script:IsWhiteSpace
+		$this.isPSKeyword = $script:IsPSKeyword
+		$this.isPSASMFunction = $script:IsPSASMFunction
+		$this.isMnemonic = $script:IsMnemonic
 		$this.cpos = 0
 		$this.tokenStart = 0
 		$this.tokens = [System.Collections.Generic.List[Token]]::new()
@@ -56,14 +81,26 @@ class Tokenizer {
 		return $sb.ToString()
 	}
 
+	# PeekChar() and GetChar() do what InputFileStack.PeekChar()/ReadChar() and InputFileContext.PeekChar()/ReadChar()
+	# do, written out here: they run for every character, and each method call costs more than all the rest
 	[char] PeekChar() {
-		# Ensure InputData has at least one char
-		if ($this.cpos -ge $this.InputData.Count) {
-			$ch = $this.FileStack.PeekChar()
-			if ($ch -eq 0) { return 0 }   # EOF sentinel
-			return $ch
+		$p = $this.cpos
+		if ($p -lt $this.inputCount) {
+			return $this.InputData[$p] # same index, no increment
 		}
-		return $this.InputData[$this.cpos] # same index, no increment
+		$fs = $this.fileStack
+		$ctx = $fs.Current
+		while ($null -ne $ctx) {
+			$i = $ctx.Index
+			if ($i -lt $ctx.Length) {
+				$ch = $ctx.Content[$i]
+				if ([int]$ch -ne 0) { return $ch }
+			}
+			# The end of this file (or a NUL in it): back to the file that included it
+			$fs.PopFile()
+			$ctx = $fs.Current
+		}
+		return 0   # EOF sentinel
 	}
 
 	[void] SkipChar() {
@@ -71,14 +108,46 @@ class Tokenizer {
 	}
 
 	[char] GetChar() {
-		# Always run ReadChar() to update counters in file context class
-		$ch = $this.FileStack.ReadChar()
-		$this.lastReadWasEOF = $ch -eq 0
-		if ($this.lastReadWasEOF) { return 0 }
-		if ($this.cpos -ge $this.InputData.Count) {
-			$this.InputData.Add($ch)
+		# Always read from the file, to update its position, even when the character is already in InputData
+		$fs = $this.fileStack
+		$ctx = $fs.Current
+		while ($null -ne $ctx) {
+			$i = $ctx.Index
+			if ($i -lt $ctx.Length) {
+				$ch = $ctx.Content[$i]
+				$ctx.Index = $i + 1
+				$code = [int]$ch
+				if ($code -eq 10 -or $code -eq 8232 -or $code -eq 8233) {
+					# newline family
+					$ctx.Line++
+					$ctx.Column = 1
+					$ch = [char]10
+				} else {
+					# normal char, incl CR
+					$ctx.Column++
+				}
+				if ($code -ne 0) {
+					$this.lastReadWasEOF = $false
+					$p = $this.cpos
+					if ($p -ge $this.inputCount) {
+						if ($p -ge $this.InputData.Length) {
+							$bigger = [char[]]::new($this.InputData.Length * 2)
+							[Array]::Copy($this.InputData, $bigger, $p)
+							$this.InputData = $bigger
+						}
+						$this.InputData[$p] = $ch
+						$this.inputCount = $p + 1
+					}
+					$this.cpos = $p + 1
+					return $this.InputData[$p]
+				}
+			}
+			# The end of this file (or a NUL in it): back to the file that included it
+			$fs.PopFile()
+			$ctx = $fs.Current
 		}
-		return $this.InputData[$this.cpos++]
+		$this.lastReadWasEOF = $true
+		return 0
 	}
 
 	[void] UnGetChar() {
@@ -89,27 +158,38 @@ class Tokenizer {
 			return
 		}
 		if ($this.cpos -gt 0) {
-			$this.FileStack.UnReadChar()
+			$this.fileStack.Current?.UnReadChar()
 			$this.cpos--
 		}
 	}
 
+	# The text from the token's start to the current position
+	[string] Lexeme() {
+		$len = $this.cpos - $this.tokenStart
+		if ($len -le 0) {
+			# As it always was (a range backwards); doesn't happen
+			return ($this.InputData[$this.tokenStart..($this.cpos-1)] -join '')
+		}
+		$len = [Math]::Min($len, $this.inputCount - $this.tokenStart)
+		if ($len -le 0) { return '' }
+		return [string]::new($this.InputData, $this.tokenStart, $len)
+	}
+
 	[Token] NewToken([TokenType]$tokenType) {
-		$lexeme = ($this.InputData[$this.tokenStart..($this.cpos-1)] -join '')
+		$lexeme = $this.Lexeme()
 
-		$token = [Token]::new(
-			$tokenType,
-			$lexeme,
-			[SourceExtent]::new(
-				$this.tfileid,
-				$this.tfile,
-				$this.tokenStart,
-				$this.tline,
-				$this.tcolumn,
-				($this.cpos - $this.tokenStart)
-			)
-		)
+		$extent = [SourceExtent]::new()
+		$extent.FileId = $this.tfileid
+		$extent.Filename = $this.tfile
+		$extent.Index = $this.tokenStart
+		$extent.Line = $this.tline
+		$extent.Column = $this.tcolumn
+		$extent.Length = $this.cpos - $this.tokenStart
 
+		$token = [Token]::new()
+		$token.Type = $tokenType
+		$token.Value = $lexeme
+		$token.Extent = $extent
 		return $token
 	}
 
@@ -230,7 +310,7 @@ class Tokenizer {
 	}
 
 	[Token] ScanIdentifier() {
-		while($this.GetChar() -match '^[_a-z0-9]') {}
+		while($this.isWordChar[$this.GetChar()]) {}
 		$this.UnGetChar()
 		if($this.PeekChar() -eq ':' -and $this.tokens[-1].Type -eq [TokenType]::Minus) {
 			$this.SkipChar()
@@ -246,14 +326,15 @@ class Tokenizer {
 			# and classes can be nested, that's why the MultiLevelCounter class is used - 0: class level, 1: scope level - and methods only exist at scope level 1
 			# return $this.NewToken([TokenType]::PSClassMethod)
 		}
-		$str = $this.InputData[$this.tokenStart..($this.cpos-1)] -join ''
-		if(($str) -in $script:PSKeywords) {
+		$str = $this.Lexeme()
+		if($this.isPSKeyword[$str]) {
 			return $this.ScanPSKeyword()
 		}
-		if(($str) -in $script:PSASMFunctions) {
+		if($this.isPSASMFunction[$str]) {
 			return $this.ScanDirective($str)
 		}
-		if(($this.InputData[$this.tokenStart..$this.cpos] -join '') -match '^(ADC|AND|ASL|BCC|BCS|BEQ|BIT|BMI|BNE|BPL|BRK|BVC|BVS|CLC|CLD|CLI|CLV|CMP|CPX|CPY|DEC|DEX|DEY|EOR|INC|INX|INY|JMP|JSR|LDA|LDX|LDY|LSR|NOP|ORA|PHA|PHP|PLA|PLP|ROL|ROR|RTI|RTS|SBC|SEC|SED|SEI|STA|STX|STY|TAX|TAY|TSX|TXA|TXS|TYA)\b' -and $this.tokens[-1].Type -ne [TokenType]::Minus) {
+		# The whole identifier is a mnemonic (it took every word character, so a mnemonic at its start is all of it)
+		if($this.isMnemonic[$str] -and $this.tokens[-1].Type -ne [TokenType]::Minus) {
 			# return $this.ScanMnemonic()
 			return $this.NewToken([TokenType]::Mnemonic)
 		}
@@ -261,7 +342,7 @@ class Tokenizer {
 	}
 
 	[Token] ScanPSKeyword() {
-		switch(($this.InputData[$this.tokenStart..($this.cpos-1)] -join '')) {
+		switch($this.Lexeme()) {
 			"class" { $this.classCounter.Inc(0) }
 		}
 		return $this.NewToken([TokenType]::PSKeyword)
@@ -270,7 +351,7 @@ class Tokenizer {
 	[Token] ScanNumber() {
 		if($this.PeekChar() -eq 'x') {
 			$this.SkipChar()
-			while($this.GetChar() -in $script:CharsHex) {}
+			while($this.isHex[$this.GetChar()]) {}
 			$this.UnGetChar()
 			return $this.NewToken([TokenType]::NumericLiteral)
 		}
@@ -286,17 +367,17 @@ class Tokenizer {
 				$this.UnGetChar()
 				return $this.NewToken([TokenType]::NumericLiteral)
 			}
-			while($this.GetChar() -in $script:Chars0to9) {}
+			while($this.isDigit[$this.GetChar()]) {}
 			$this.UnGetChar()
 			return $this.NewToken([TokenType]::NumericLiteral)
 		}
-		while($this.GetChar() -in $script:Chars0to9) {}
+		while($this.isDigit[$this.GetChar()]) {}
 		$this.UnGetChar()
 		return $this.NewToken([TokenType]::NumericLiteral)
 	}
 
 	[Token] ScanVariable() {
-		while($this.GetChar() -in $script:CharsIdentifier) {}
+		while($this.isIdentifier[$this.GetChar()]) {}
 		$this.UnGetChar()
 		return $this.NewToken([TokenType]::PSVariable)
 	}
@@ -307,12 +388,13 @@ class Tokenizer {
 			if ($c -in '+','-') {
 				while($this.GetChar() -eq $c) {}
 				$this.UnGetChar()
-				if($this.PeekChar() -in ([char[]]'$' + $script:CharsIdentifier)) {
+				$p = $this.PeekChar()
+				if($p -eq '$' -or $this.isIdentifier[$p]) {
 					$this.UnGetChar()
 				}
 			}
 		} else {
-			while($this.GetChar() -in $script:CharsIdentifier) {}
+			while($this.isIdentifier[$this.GetChar()]) {}
 			$this.UnGetChar()
 		}
 		return $this.NewToken([TokenType]::Member)
@@ -321,12 +403,25 @@ class Tokenizer {
 
 	[Token] NextToken() {
 		$this.tokenStart = $this.cpos
-		$ctx = $this.FileStack.CurrentContext()
-		$this.tline = $ctx.Line
-		$this.tcolumn = $ctx.Column
-		$this.tfileid = $ctx.Id
-		$this.tfile = $ctx.File
+		# Where it starts: the current file's position (CurrentContext() without a hashtable each time)
+		$ctx = $this.fileStack.Current
+		if ($null -ne $ctx) {
+			$this.tline = $ctx.Line
+			$this.tcolumn = $ctx.Column
+			$this.tfileid = $ctx.Id
+			$this.tfile = $ctx.FilePath
+		} else {
+			$this.tline = 0
+			$this.tcolumn = 0
+			$this.tfileid = 0
+			$this.tfile = $null
+		}
 		[char]$c = $this.GetChar()
+		# The most common characters first, without the switch: it compares a letter with every case before
+		# it reaches the last (none of the cases before it match letters, whitespace or digits)
+		if ($this.isIdentifierStart[$c]) { return $this.ScanIdentifier() }
+		if ($this.isWhiteSpace[$c]) { return $this.NewToken([TokenType]::WhiteSpace) }
+		if ($this.isDigit[$c]) { return $this.ScanNumber() }
 		switch($c) {
 			'/' {
 				switch($this.PeekChar()) {
@@ -387,7 +482,7 @@ class Tokenizer {
 					if($prev.Type -in $null, [TokenType]::NewLine, [TokenType]::SemiColon, [TokenType]::LCurly, [TokenType]::LParen, [TokenType]::LAngle, [TokenType]::RAngle, [TokenType]::LBracket, [TokenType]::Directive, [TokenType]::Mnemonic, [TokenType]::Hash, [TokenType]::Comma, [TokenType]::Divide, [TokenType]::Equals, [TokenType]::Minus, [TokenType]::Modulo, [TokenType]::Plus, [TokenType]::Asterisk, [TokenType]::TernaryColon, [TokenType]::QuestionMark) {
 						# Unary % operator, treat as start of binary number
 						$cnt=0
-						while($this.GetChar() -in $script:CharsBin) {$cnt++}
+						while($this.isBin[$this.GetChar()]) {$cnt++}
 						$this.UnGetChar()
 						if($cnt -gt 0 -and $this.PeekChar() -match '^\W') {
 							return $this.NewToken([TokenType]::NumericLiteral)
@@ -441,7 +536,8 @@ class Tokenizer {
 				if($c1 -eq '+' -or $c1 -eq '-') {
 					while($this.GetChar() -eq $c1) {}
 					$this.UnGetChar()
-					if($this.PeekChar() -in ([char[]]'$' + $script:CharsIdentifier)) {
+					$p = $this.PeekChar()
+					if($p -eq '$' -or $this.isIdentifier[$p]) {
 						$this.UnGetChar()
 					}
 					return $this.NewToken([TokenType]::AnonymousReference)
@@ -452,7 +548,7 @@ class Tokenizer {
 				}
 				return $this.NewToken([TokenType]::AnonymousLabel)
 			}
-			{$_ -in $script:Chars0to9} {
+			{$this.isDigit[$_]} {
 				return $this.ScanNumber()
 			}
 			'$' {
@@ -462,7 +558,7 @@ class Tokenizer {
 				# while($this.tokens[$i].Type -notin $null, [TokenType]::SemiColon, [TokenType]::NewLine){
 				# 	if($this.tokens[$i--].Type -in [TokenType]::Mnemonic, [TokenType]::Directive) {
 						$cnt=0
-						while($this.GetChar() -in $script:CharsHex) {$cnt++}
+						while($this.isHex[$this.GetChar()]) {$cnt++}
 						$this.UnGetChar()
 						if($cnt -gt 0 -and $this.PeekChar() -match '^\W') {
 							return $this.NewToken([TokenType]::NumericLiteral)
@@ -493,7 +589,7 @@ class Tokenizer {
 				return $this.NewToken([TokenType]::AtSymbol)
 			}
 
-			{$_ -in [char[]]($script:Char_ + $script:CharsAtoZ)} {
+			{$this.isIdentifierStart[$_]} {
 				return $this.ScanIdentifier()
 			}
 			default {
@@ -506,7 +602,8 @@ class Tokenizer {
 
 	Tokenize() {
 		while($this.PeekChar() -ne 0) {
-			$this.tokens.Add($this.NextToken())
+			# (Through IList: a method on a generic collection costs about 7 us from PowerShell, through the interface under 2 us)
+			[void]([System.Collections.IList]$this.tokens).Add($this.NextToken())
 		}
 		$this.tokenStart = $this.cpos++
 		$this.tokens.Add($this.NewToken([TokenType]::EOF))
