@@ -69,10 +69,11 @@ class Assembler {
 		# Write-Host "Source: $(($map = $this.parser.LineMap[$invocation.Line]) ? $this.SourceLines[$map.File][$map.Line - 1] : "<nullllll>")"
 		# Write-Host "Source: $($this.SourceLines[$invocationFile]?[$invocationLine - 1] ?? "<nullllll>")"
 
+		$seg = $this.Segments.Current
 		$this.assembly.Add([AssemblyLine]::new(
-			$this.Segments.Current.Name,
-			$this.Segments.Current.PC,
-			$this.Segments.Current.relativePC,
+			$seg.Name,
+			$seg.PC,
+			$seg.relativePC,
 			$kind,
 			$bytes,
 			$invocationLine,
@@ -96,7 +97,8 @@ class Assembler {
 
 
 	[void]OpAdd([byte]$OpCode, [UInt16]$Operand, [string]$invocationFile, [int]$invocationLine, [int]$invocationColumn) {
-		$this.AddLine(@($OpCode,(_loByte $Operand),(_hiByte $Operand)), 'code', $invocationFile, $invocationLine, $invocationColumn)
+		# What _loByte and _hiByte give, without calling them
+		$this.AddLine(@($OpCode, [byte]($Operand -band 0xff), [byte]($Operand -shr 8)), 'code', $invocationFile, $invocationLine, $invocationColumn)
 	}
 
 
@@ -744,7 +746,6 @@ class Assembler {
 	###
 	[string]ListAssembly() {
 		$sb = [System.Text.StringBuilder]::new(1024)
-		$sbl = [System.Text.StringBuilder]::new(64)
 
 		$currentDir = $this.FileStack.AllContexts[0].FilePath
 		if (Test-Path $currentDir) {
@@ -783,12 +784,24 @@ class Assembler {
 				Sort-Object realStart
 		)
 
+		$displayFiles = [hashtable]::new([System.StringComparer]::Ordinal)
+
+		# The assembly entries by segment, in order (once, rather than a Where-Object over all of them per segment)
+		$bySegment = @{}
+		foreach ($line in $this.assembly) {
+			$list = $bySegment[$line.segmentName]
+			if ($null -eq $list) {
+				$list = [System.Collections.Generic.List[object]]::new()
+				$bySegment[$line.segmentName] = $list
+			}
+			$list.Add($line)
+		}
+
 		foreach ($segment in $segs) {
 
 			# All assembly entries belonging to this segment, ordered by address.
 			$asm = @(
-				$this.assembly |
-					Where-Object { $_.segmentName -eq $segment.Name } |
+				$bySegment[$segment.Name] |
 					Sort-Object addr
 			)
 
@@ -818,11 +831,16 @@ class Assembler {
 				# Display file whenever it changes
 				if ($line.fileName -ne $currentFile) {
 
-					$displayFile = if (Test-Path $line.fileName) {
-						Resolve-Path $line.fileName -Relative -RelativeBasePath $currentDir
-					}
-					else {
-						$line.fileName
+					# Worked out once per file
+					$displayFile = $displayFiles[$line.fileName]
+					if ($null -eq $displayFile) {
+						$displayFile = if (Test-Path $line.fileName) {
+							Resolve-Path $line.fileName -Relative -RelativeBasePath $currentDir
+						}
+						else {
+							$line.fileName
+						}
+						$displayFiles[$line.fileName] = $displayFile
 					}
 
 					[void]$sb.AppendFormat("[File: `"{0}`"]", $displayFile)
@@ -851,13 +869,8 @@ class Assembler {
 
 					$count = [Math]::Min(16, $line.bytes.Count - $offset)
 
-					$sbl.Clear()
-					for ($i = 0; $i -lt $count; $i++) {
-						[void]$sbl.AppendFormat(
-							"{0:x2} ",
-							$line.bytes[$offset + $i]
-						)
-					}
+					# "{0:x2} " for each byte, a line at a time
+					$hex = [System.BitConverter]::ToString($line.bytes, $offset, $count).Replace('-', ' ').ToLowerInvariant() + ' '
 
 					$address = $line.addr + $offset
 
@@ -865,7 +878,7 @@ class Assembler {
 						[void]$sb.AppendFormat(
 							"`${0:x4}: {1,-15} Ln: {2,-4} - {3,-10} {4}",
 							$address,
-							$sbl.ToString(),
+							$hex,
 							$ln,
 							$label,
 							$d
@@ -875,7 +888,7 @@ class Assembler {
 						[void]$sb.AppendFormat(
 							"`${0:x4}: {1}",
 							$address,
-							$sbl.ToString()
+							$hex
 						)
 					}
 
@@ -891,22 +904,20 @@ class Assembler {
 	### Binary Hex Dumper - Yes, I forgot PS has a Format-Hex command, but mine is neater ;-)
 	###
 	[string]HexDump() {
+		# A line at a time rather than a byte at a time: each call to a .NET method costs more than the work it does
 		$sb = [System.Text.StringBuilder]::new(1024)
-		for ($i=0;$i -lt $this.binary.count; $i+=16) {
-			$sb.AppendFormat("`${0:x4}: ", $i)
-			$j=0
-			for (; $i+$j -lt $this.binary.count -and $j -lt 16; $j++) {
-				$sb.AppendFormat("{0:x2} ", $this.binary[$i+$j])
+		$bin = $this.binary
+		$n = $bin.Count
+		$text = [char[]]::new(16)
+		for ($i=0;$i -lt $n; $i+=16) {
+			$len = $n - $i -lt 16 ? $n - $i : 16
+			# "{0:x2} " for each byte, then three spaces for each byte short of 16
+			$hex = ([System.BitConverter]::ToString($bin, $i, $len).Replace('-', ' ').ToLowerInvariant() + ' ').PadRight(48)
+			for ($j=0; $j -lt $len; $j++) {
+				$b = $bin[$i+$j]
+				$text[$j] = ($b -ge 32 -and $b -lt 127) ? [char]$b : '.'
 			}
-			while ($j++ -lt 16) {
-				$sb.Append("   ")
-			}
-
-			$sb.Append("  '")
-			for ($j=0; $i+$j -lt $this.binary.count -and $j -lt 16; $j++) {
-				$sb.AppendFormat("{0}", ((($this.binary[$i+$j] -ge 32 -and $this.binary[$i+$j] -lt 127)) ? ([char]$this.binary[$i+$j]) : ('.')) )
-			}
-			$sb.AppendLine("'")
+			[void]$sb.Append('$').Append($i.ToString('x4')).Append(': ').Append($hex).Append("  '").Append($text, 0, $len).AppendLine("'")
 		}
 		return $sb.ToString()
 	}

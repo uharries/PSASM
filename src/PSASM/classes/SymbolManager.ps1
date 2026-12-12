@@ -4,6 +4,10 @@ class SymbolManager {
 	[Scope[]]$scopes
 	[hashtable]$definitions = @{}
 	[Undefined]$UndefinedValue = [Undefined]::new()
+	# ResolveNameAndScope() answers by "callerScopeId|name"; they depend only on the declarations (pass 0) and the scopes,
+	# so the answers are forgotten when either changes. Case-sensitive, as an answer carries the name as it was asked.
+	hidden [hashtable]$resolved = [hashtable]::new([System.StringComparer]::Ordinal)
+	hidden [object]$resolvedScopes
 
 	[void] SetSymbol([SymbolEntry]$symbol) {
 		# Write-Host "SetSymbol(symbol={name=$($symbol.Name), scopeId=$($symbol.ScopeId), pass=$($symbol.Pass), value=$($symbol.Value)})" -ForegroundColor Magenta
@@ -11,6 +15,7 @@ class SymbolManager {
 		# $pass = [string]$symbol.Pass
 		$scope = $symbol.ScopeId
 		$name = $symbol.Name
+		if ($pass -eq 0) { $this.resolved.Clear() }
 
 		if (-not $this.Symbols[$pass]) {
 			# Write-Host "  SetSymbol: Initializing Symbols for Pass $pass" -ForegroundColor Magenta
@@ -135,6 +140,20 @@ class SymbolManager {
 	}
 
 	[object] ResolveNameAndScope([string]$name, [int]$callerScopeId) {
+		if (-not [object]::ReferenceEquals($this.resolvedScopes, $this.scopes)) {
+			$this.resolved.Clear()
+			$this.resolvedScopes = $this.scopes
+		}
+		$key = "$callerScopeId|$name"
+		$r = $this.resolved[$key]
+		if ($null -eq $r) {
+			$r = $this.ResolveNameAndScopeUncached($name, $callerScopeId)
+			$this.resolved[$key] = $r
+		}
+		return $r
+	}
+
+	hidden [object] ResolveNameAndScopeUncached([string]$name, [int]$callerScopeId) {
 		# Split dotted string, but keep leading dot if present
 		$v = $name.Split('.')
 		if ($v[0].Length -eq 0) {

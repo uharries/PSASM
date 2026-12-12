@@ -61,13 +61,14 @@ class Segment {
 			$chunk.Virtual = $true
 		}
 		$this.Chunks.Add($chunk)
-		$minPC = $this.relativeMinPC -lt 0 ? $this.relativePC : $this.relativeMinPC
-		$this.relativeMinPC = [math]::Min($minPC, $this.relativePC)
-		$this.relativePC += $chunk.Size
+		# (Comparisons rather than [math]::Min/Max: calling a .NET method costs more from PowerShell)
+		$rel = $this.relativePC
+		if ($this.relativeMinPC -lt 0 -or $rel -lt $this.relativeMinPC) { $this.relativeMinPC = $rel }
+		$rel += $chunk.Size
+		$this.relativePC = $rel
 		$rstart = $this.realStart -lt 0 ? 0 : $this.realStart
-		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.contentOffset + $this.relativePC) : ($this.RunAddress + $this.relativePC)
-		$maxPC = $this.relativeMaxPC -lt 0 ? $this.relativePC : $this.relativeMaxPC
-		$this.relativeMaxPC = [math]::Max($maxPC, $this.relativePC)
+		$this.PC = ($this.RunAddress -lt 0) ? ($rstart + $this.contentOffset + $rel) : ($this.RunAddress + $rel)
+		if ($this.relativeMaxPC -lt 0 -or $rel -gt $this.relativeMaxPC) { $this.relativeMaxPC = $rel }
 	}
 
 	[void] Reset() {
