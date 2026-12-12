@@ -10,7 +10,14 @@ class ScopeManager {
 	ScopeManager() {
 		$this.scopeStack = [System.Collections.Generic.Stack[int]]::new()
 		$this.scopes = [System.Collections.Generic.List[Scope]]::new()
-		$this.EnterNewScope([SourceExtent]::new($null,$null,0,1,1,$null))
+		$extent = [SourceExtent]::new()
+		$extent.FileId = $null
+		$extent.Filename = $null
+		$extent.Index = 0
+		$extent.Line = 1
+		$extent.Column = 1
+		$extent.Length = $null
+		$this.EnterNewScope($extent)
 	}
 
 

@@ -33,7 +33,8 @@ class SymbolManager {
 		}
 
 		# Write-Host "  SetSymbol: Adding Symbol '$name' in Scope '$scope' in Pass $pass with Value $($symbol.Value)" -ForegroundColor Magenta
-		$this.Symbols[$pass][$scope][$name].Add($symbol)
+		# (Through IList: a method on a generic collection costs about 7 us from PowerShell, through the interface under 2 us)
+		[void]([System.Collections.IList]$this.Symbols[$pass][$scope][$name]).Add($symbol)
 	}
 
 	[void] AddUnscopedSymbol([string]$name) {

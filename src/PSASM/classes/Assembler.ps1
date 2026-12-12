@@ -70,18 +70,18 @@ class Assembler {
 		# Write-Host "Source: $($this.SourceLines[$invocationFile]?[$invocationLine - 1] ?? "<nullllll>")"
 
 		$seg = $this.Segments.Current
-		$this.assembly.Add([AssemblyLine]::new(
-			$seg.Name,
-			$seg.PC,
-			$seg.relativePC,
-			$kind,
-			$bytes,
-			$invocationLine,
-			$invocationColumn,
-			$this.SourceLines[$invocationFile]?[$invocationLine - 1] ?? "<null>",
-			"<no psSourceLine>",
-			$invocationFile
-		))
+		$line = [AssemblyLine]::new()
+		$line.segmentName = $seg.Name
+		$line.addr = $seg.PC
+		$line.relOffset = $seg.relativePC
+		$line.kind = $kind
+		$line.bytes = $bytes
+		$line.lineNumber = $invocationLine
+		$line.charPosition = $invocationColumn
+		$line.asmLineText = $this.SourceLines[$invocationFile]?[$invocationLine - 1] ?? "<null>"
+		$line.psLineText = "<no psSourceLine>"
+		$line.fileName = $invocationFile
+		$this.assembly.Add($line)
 		$this.Segments.Emit($bytes)
 	}
 

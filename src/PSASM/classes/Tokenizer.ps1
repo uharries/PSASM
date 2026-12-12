@@ -178,19 +178,18 @@ class Tokenizer {
 	[Token] NewToken([TokenType]$tokenType) {
 		$lexeme = $this.Lexeme()
 
-		$token = [Token]::new(
-			$tokenType,
-			$lexeme,
-			[SourceExtent]::new(
-				$this.tfileid,
-				$this.tfile,
-				$this.tokenStart,
-				$this.tline,
-				$this.tcolumn,
-				($this.cpos - $this.tokenStart)
-			)
-		)
+		$extent = [SourceExtent]::new()
+		$extent.FileId = $this.tfileid
+		$extent.Filename = $this.tfile
+		$extent.Index = $this.tokenStart
+		$extent.Line = $this.tline
+		$extent.Column = $this.tcolumn
+		$extent.Length = $this.cpos - $this.tokenStart
 
+		$token = [Token]::new()
+		$token.Type = $tokenType
+		$token.Value = $lexeme
+		$token.Extent = $extent
 		return $token
 	}
 
@@ -603,7 +602,8 @@ class Tokenizer {
 
 	Tokenize() {
 		while($this.PeekChar() -ne 0) {
-			$this.tokens.Add($this.NextToken())
+			# (Through IList: a method on a generic collection costs about 7 us from PowerShell, through the interface under 2 us)
+			[void]([System.Collections.IList]$this.tokens).Add($this.NextToken())
 		}
 		$this.tokenStart = $this.cpos++
 		$this.tokens.Add($this.NewToken([TokenType]::EOF))

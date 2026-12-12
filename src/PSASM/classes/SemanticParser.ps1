@@ -103,11 +103,18 @@ class SemanticParser {
 	}
 
 	[void] AddToken([string]$value) {
-		$this.outTokens.Add([Token]::new([TokenType]::Unknown, $value))
+		# (Through IList: a method on a generic collection costs about 7 us from PowerShell, through the interface under 2 us)
+		$token = [Token]::new()
+		$token.Type = [TokenType]::Unknown
+		$token.Value = $value
+		[void]([System.Collections.IList]$this.outTokens).Add($token)
 	}
 
 	[void] InsertToken([int]$index, [string]$value) {
-		$this.outTokens.Insert($index, [Token]::new([TokenType]::Unknown, $value))
+		$token = [Token]::new()
+		$token.Type = [TokenType]::Unknown
+		$token.Value = $value
+		$this.outTokens.Insert($index, $token)
 	}
 
 	# Block comments count as whitespace: lda /* x */ * is lda *
