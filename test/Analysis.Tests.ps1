@@ -221,6 +221,33 @@ start:
 		}
 	}
 
+	Context 'Lines' {
+		It 'give the address, size and bytes each line assembled to' {
+			$a = Get-FileAnalysis ".org `$c000`nstart: lda #1`n  sta `$d020`n  .fill 20 { 0 }`n  rts`n"
+			$lines = @($a.lines)
+			$lines | Should -HaveCount 4
+			$lines[0].file | Should -Be $main
+			$lines[0].line | Should -Be 2
+			$lines[0].column | Should -Be 8
+			$lines[0].addr | Should -Be 0xc000
+			$lines[0].size | Should -Be 2
+			$lines[0].kind | Should -Be 'code'
+			$lines[0].bytes | Should -Be 'a9 01'
+			$lines[1].addr | Should -Be 0xc002
+			$lines[1].bytes | Should -Be '8d 20 d0'
+			$lines[2].kind | Should -Be 'data'
+			$lines[2].size | Should -Be 20
+			$lines[2].bytes | Should -Be '00 00 00 00 00 00 00 00' -Because 'only the first 8 bytes are given'
+			$lines[3].addr | Should -Be 0xc019
+		}
+
+		It 'are missing if assembly failed' {
+			$a = Get-FileAnalysis ".org `$1000`n  nop`n  lda #300`n"
+			$a.assembled | Should -BeFalse
+			$a.lines | Should -BeNullOrEmpty
+		}
+	}
+
 	It 'writes no files' {
 		$a = Get-FileAnalysis ".org `$1000`nstart: nop`n jmp start`n"
 		$a.assembled | Should -BeTrue

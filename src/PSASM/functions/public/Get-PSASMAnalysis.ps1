@@ -31,6 +31,9 @@
 		  references        Uses of symbols and macros: name, kind, file, line, column, length, scope, target (a symbol's key);
 		                    target is null for an undefined name used as an operand (every one, not only the first error's)
 		  scopes            id, name, fqName, parentId, file, startLine, startColumn, endLine, endColumn
+		  lines             What each source line assembled to, once assembling succeeded: file, line, column, addr,
+		                    size, kind (code or data), bytes (the first 8, in hex); a line in a macro or loop appears
+		                    once for each time it was assembled
 		  errors, warnings  Diagnostic objects
 #>
 function Get-PSASMAnalysis {

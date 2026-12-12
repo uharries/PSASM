@@ -337,6 +337,23 @@ class Assembler {
 			}
 		}
 
+		# What each source line assembled to; only once assembly finished, as a partial pass is misleading
+		$lines = if ($assembled) {
+			foreach ($line in $this.assembly) {
+				$bytes = $line.bytes
+				[ordered]@{
+					file   = $line.fileName
+					line   = $line.lineNumber
+					column = $line.charPosition
+					addr   = $this.Segments.ResolveRunAddress($line.segmentName, $line.relOffset)
+					size   = $bytes.Count
+					kind   = $line.kind
+					# The first 8 bytes, in hex
+					bytes  = ($bytes | Select-Object -First 8 | ForEach-Object { '{0:x2}' -f $_ }) -join ' '
+				}
+			}
+		}
+
 		return [ordered]@{
 			format     = 'psasm-analysis'
 			version    = 1
@@ -346,6 +363,7 @@ class Assembler {
 			symbols    = @($symbols)
 			references = @($references)
 			scopes     = @($scopeList)
+			lines      = @($lines)
 			errors     = @($errors)
 			warnings   = @($this.Warnings)
 		}
