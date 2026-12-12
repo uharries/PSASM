@@ -288,7 +288,7 @@ class Assembler {
 						# Only plain numbers and text make sense to an editor
 						if (-not ($value -is [string] -or ($value -is [ValueType] -and $value -isnot [enum] -and $value -isnot [bool]))) { $value = $null }
 					}
-					[ordered]@{
+					$entry = [ordered]@{
 						key      = "${scopeId}:$name"
 						name     = $name
 						fqName   = $sm.GetFullyQualifiedName($name, [int]$scopeId)
@@ -302,6 +302,11 @@ class Assembler {
 						value    = $value
 						detail   = "$($this.SourceLines[$sym.Filename]?[$sym.Line - 1])".Trim()
 					}
+					if ($sym.Type -eq [SymbolType]::Macro) {
+						$macro = $this.parser.Macros | Where-Object { $_.Name -eq $name -and $_.ScopeID -eq [int]$scopeId } | Select-Object -First 1
+						$entry.parameters = @($macro.Parameters | Where-Object { $_ })
+					}
+					$entry
 				}
 			}
 		}

@@ -143,6 +143,18 @@ start:
 			$a.references | Should -BeNullOrEmpty
 		}
 
+		It 'give a macro its parameters, with defaults' {
+			$a = Get-FileAnalysis ".org `$1000`n.macro wait(`$n, `$step = 2) {`n ldx #`$n`n}`n.macro plain {`n nop`n}`n wait 3`n plain`n"
+			$wait = Get-Symbol $a 'wait'
+			@($wait.parameters).Count | Should -Be 2
+			$wait.parameters[0].name | Should -Be '$n'
+			$wait.parameters[0].default | Should -BeNullOrEmpty
+			$wait.parameters[1].name | Should -Be '$step'
+			$wait.parameters[1].default | Should -Be '2'
+			@((Get-Symbol $a 'plain').parameters).Count | Should -Be 0
+			(Get-Symbol $a 'plain').Contains('parameters') | Should -BeTrue
+		}
+
 		It 'include macro calls' {
 			$a = Get-FileAnalysis ".org `$1000`n.macro wait {`n nop`n}`n wait`n"
 			$ref = @($a.references | Where-Object kind -eq 'macro')[0]
