@@ -2,6 +2,7 @@ class InputFileStack {
 	[System.Collections.Generic.List[InputFileContext]]$AllContexts
 	[System.Collections.Generic.Stack[Object]]$Stack
 	[System.Collections.Generic.HashSet[string]]$IncludeOnceFiles
+	[InputFileContext]$Current	# The top of Stack ($null when empty), kept so the tokenizer needn't call Stack.Peek() for every character
 
 	InputFileStack() {
 		$this.AllContexts = [System.Collections.Generic.List[InputFileContext]]::new()
@@ -63,6 +64,7 @@ class InputFileStack {
 		}
 		$this.AllContexts.Add($ctx)
 		$this.Stack.Push($ctx)
+		$this.Current = $ctx
 	}
 
 
@@ -70,12 +72,14 @@ class InputFileStack {
 		$ctx = [InputFileContext]::new($filename, $content)
 		$this.AllContexts.Add($ctx)
 		$this.Stack.Push($ctx)
+		$this.Current = $ctx
 	}
 
 	[void] PopFile() {
 		if ($this.Stack.Count -gt 0) {
 			$ctx = $this.Stack.Pop()
 			$ctx.Close()
+			$this.Current = $this.Stack.Count -gt 0 ? $this.Stack.Peek() : $null
 		}
 	}
 
