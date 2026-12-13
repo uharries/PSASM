@@ -207,6 +207,9 @@ function Invoke-Assembler {
 		}
 
 		if ($ListFile) {
+			if (-not(Test-Path -Path $ListFile)) {
+				$null = New-Item -Path $ListFile -Force
+			}
 			$asmInfo.AssemblyList | set-content -path $ListFile -Force
 		}
 

@@ -705,12 +705,12 @@ class Assembler {
 				}
 
 				$ln = $line.lineNumber
-				$d = $line.asmLineText -replace '\b[a-z_][a-z0-9_]*:|:(?![+-])', ''
+				$d = $line.asmLineText -replace '^\s*(?:(?:[a-z_][a-z0-9_]*)?:(?![:+-])\s*)+', ''
 				$d = $d.Trim()
 
 				# Find label(s) at this address
 				$label = if ($labels.ContainsKey([int]$line.addr)) {
-					($labels[[int]$line.addr] -join ',') + ':'
+					(@($labels[[int]$line.addr]).Where({ $_ }) -join ',') + ':'
 				} else {
 					''
 				}
@@ -850,12 +850,12 @@ class Assembler {
 				}
 
 				$ln = $line.lineNumber
-				$d = $line.asmLineText -replace '\b[a-z_][a-z0-9_]*:|:(?![+-])', ''
+				$d = $line.asmLineText -replace '^\s*(?:(?:[a-z_][a-z0-9_]*)?:(?![:+-])\s*)+', ''
 				$d = $d.Trim()
 
 				# Find label(s) at this address
 				$label = if ($labels.ContainsKey([int]$line.addr)) {
-					($labels[[int]$line.addr] -join ',') + ':'
+					(@($labels[[int]$line.addr]).Where({ $_ }) -join ',') + ':'
 				}
 				else {
 					''
