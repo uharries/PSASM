@@ -1015,5 +1015,37 @@ Describe ".namespace" {
 
 }
 
+Describe 'The list file' {
+	It 'writes into a folder that does not exist yet' {
+		$src = Join-Path $TestDrive 'listing.s'
+		Set-Content -Path $src -Value "	.org `$1000`n	rts"
+		$lst = Join-Path $TestDrive 'new/folder/listing.lst'
+		$result = Invoke-Assembler -SourceFile $src -OutFile (Join-Path $TestDrive 'new/folder/listing.prg') -ListFile $lst -LabelFile '' -NoHostOutput
+		$result.ErrorMessage | Should -BeNullOrEmpty
+		Test-Path $lst | Should -BeTrue
+	}
+
+	It 'leaves comments and strings alone, and lists only named labels at an address' {
+		$src = Join-Path $TestDrive 'listing.s'
+		Set-Content -Path $src -Value @(
+			'	.org $1000',
+			':',
+			'frame:	lda #1	// below the text area: once a frame',
+			'	.text "12:30"',
+			'	bne :-',
+			'next: :	rts'
+		)
+		$lst = Join-Path $TestDrive 'listing.lst'
+		$result = Invoke-Assembler -SourceFile $src -ListFile $lst -LabelFile '' -NoHostOutput
+		$result.ErrorMessage | Should -BeNullOrEmpty
+		$listing = Get-Content $lst -Raw
+		$listing | Should -Match 'frame:\s+lda #1\s+// below the text area: once a frame'
+		$listing | Should -Not -Match ',frame:'
+		$listing | Should -Match '\.text "12:30"'
+		$listing | Should -Match 'bne :-'
+		$listing | Should -Match 'next:\s+rts'
+	}
+}
+
 AfterAll {
 }
