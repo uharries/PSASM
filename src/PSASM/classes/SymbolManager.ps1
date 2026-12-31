@@ -280,7 +280,7 @@ class SymbolManager {
 			}
 		}
 
-		return $table | sort Pass, Scope, Name, Instance #| ft * -auto
+		return $table | Sort-Object Pass, Scope, Name, Instance #| ft * -auto
 	}
 
 }
